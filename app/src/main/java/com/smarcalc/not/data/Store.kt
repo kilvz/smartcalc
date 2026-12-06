@@ -23,7 +23,21 @@ data class Message(
     val mediaPath: String = "",
     val ttlMs: Long = 0L,
     val viewLimit: Int = 0,
-    val viewsLeft: Int = 0
+    val viewsLeft: Int = 0,
+    val edited: Boolean = false,
+    val editedAt: Long = 0,
+    val replyId: String = "",
+    val replyFrom: String = "",
+    val replyText: String = "",
+    val replyType: String = "text"
+)
+
+data class CallLog(
+    val phone: String,
+    val name: String,
+    val ts: Long,
+    val direction: String, // out | in | missed
+    val durSec: Long
 )
 
 data class ChatTheme(
@@ -110,6 +124,7 @@ object Store {
     private val unread = mutableMapOf<String, Int>()
     private val chatTtl = mutableMapOf<String, Long>()
     private val chatView = mutableMapOf<String, Int>()
+    private val callLogs = mutableListOf<CallLog>()
 
     fun init(ctx: Context) {
         if (loaded) return
@@ -162,6 +177,19 @@ object Store {
             for (key in ts.keys()) chatTtl[key] = ts.optLong(key, 0L)
             val vs = root.optJSONObject("chatView") ?: JSONObject()
             for (key in vs.keys()) chatView[key] = vs.optInt(key, 0)
+            val cls = root.optJSONArray("callLogs") ?: JSONArray()
+            for (i in 0 until cls.length()) {
+                val o = cls.optJSONObject(i) ?: continue
+                callLogs.add(
+                    CallLog(
+                        o.optString("p", ""),
+                        o.optString("n", ""),
+                        o.optLong("ts", 0L),
+                        o.optString("d", "out"),
+                        o.optLong("dur", 0L)
+                    )
+                )
+            }
         } catch (_: Exception) {
             // data rusak -> mulai bersih
         }
@@ -178,7 +206,14 @@ object Store {
         mediaPath = o.optString("mediaPath", ""),
         ttlMs = o.optLong("ttlMs", 0L),
         viewLimit = o.optInt("viewLimit", 0),
-        viewsLeft = o.optInt("viewsLeft", 0)
+        viewsLeft = o.optInt("viewsLeft", 0),
+        edited = o.optBoolean("edited", false),
+        editedAt = o.optLong("editedAt", 0L),
+        replyId = o.optString("replyId", ""),
+        replyFrom = o.optString("replyFrom", ""),
+        replyText = o.optString("replyText", ""),
+        replyType = o.optString("type2", "")
+            .ifBlank { o.optString("replyType", "text") }
     )
 
     fun save() {
@@ -217,6 +252,12 @@ object Store {
                         .put("ttlMs", m.ttlMs)
                         .put("viewLimit", m.viewLimit)
                         .put("viewsLeft", m.viewsLeft)
+                        .put("edited", m.edited)
+                        .put("editedAt", m.editedAt)
+                        .put("replyId", m.replyId)
+                        .put("replyFrom", m.replyFrom)
+                        .put("replyText", m.replyText)
+                        .put("replyType", m.replyType)
                 )
             }
             ms.put(key, arr)
@@ -231,6 +272,18 @@ object Store {
         val vs = JSONObject()
         for ((key, value) in chatView) vs.put(key, value)
         root.put("chatView", vs)
+        val cls = JSONArray()
+        for (c in callLogs) {
+            cls.put(
+                JSONObject()
+                    .put("p", c.phone)
+                    .put("n", c.name)
+                    .put("ts", c.ts)
+                    .put("d", c.direction)
+                    .put("dur", c.durSec)
+            )
+        }
+        root.put("callLogs", cls)
         prefs.edit().putString("state", root.toString()).apply()
     }
 
@@ -289,9 +342,15 @@ object Store {
         status: String = "sent",
         type: String = "text",
         mediaPath: String = "",
-        ttlMs: Long = 0L,
+ttlMs: Long = 0L,
         viewLimit: Int = 0,
-        id: String = UUID.randomUUID().toString()
+        id: String = UUID.randomUUID().toString(),
+        edited: Boolean = false,
+        editedAt: Long = 0L,
+        replyId: String = "",
+        replyFrom: String = "",
+        replyText: String = "",
+        replyType: String = "text"
     ): Message {
         val limit = if (viewLimit > 0) viewLimit else 0
         val m = Message(
@@ -305,7 +364,13 @@ object Store {
             mediaPath = mediaPath,
             ttlMs = ttlMs,
             viewLimit = limit,
-            viewsLeft = if (fromMe) 0 else limit
+            viewsLeft = if (fromMe) 0 else limit,
+            edited = edited,
+            editedAt = editedAt,
+            replyId = replyId,
+            replyFrom = replyFrom,
+            replyText = replyText,
+            replyType = replyType
         )
         messages.getOrPut(contactId) { mutableListOf() }.add(m)
         if (markUnread) unread[contactId] = (unread[contactId] ?: 0) + 1
@@ -353,6 +418,37 @@ object Store {
 
     fun messageExists(id: String): Boolean =
         messages.values.any { list -> list.any { it.id == id } }
+
+    fun editMessage(id: String, newText: String): Boolean {
+        for ((_, list) in messages) {
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx >= 0) {
+                list[idx] = list[idx].copy(text = newText, edited = true, editedAt = System.currentTimeMillis())
+                save()
+                return true
+            }
+        }
+        return false
+    }
+
+    fun applyEdit(id: String, newText: String, editedAt: Long): String? {
+        for ((cid, list) in messages) {
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx >= 0) {
+                list[idx] = list[idx].copy(text = newText, edited = true, editedAt = editedAt)
+                save()
+                return cid
+            }
+        }
+        return null
+    }
+
+    fun addCallLog(phone: String, name: String, direction: String, ts: Long, durSec: Long) {
+        callLogs.add(0, CallLog(phone, name, ts, direction, durSec))
+        save()
+    }
+
+    fun callLogs(): List<CallLog> = callLogs.toList()
 
     fun deleteMessage(id: String): Boolean {
         for ((_, list) in messages) {

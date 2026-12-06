@@ -41,6 +41,20 @@ object Fmt {
         }
     }
 
+    fun callTime(ts: Long): String {
+        if (ts <= 0) return ""
+        val hm = chatTime(ts)
+        val now = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = ts }
+        fun sameDay(a: Calendar, b: Calendar) =
+            a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+                a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+        if (sameDay(now, then)) return "Hari ini, $hm"
+        val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+        if (sameDay(yesterday, then)) return "Kemarin, $hm"
+        return dm.format(Date(ts)) + ", " + hm
+    }
+
     fun initial(name: String): String {
         val c = name.trim().firstOrNull() ?: '?'
         if (c.isDigit()) return "S"

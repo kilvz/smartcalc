@@ -69,7 +69,7 @@ object ChatClient {
                 emitToUi("disconnect", JSONObject())
             }
             for (event in listOf(
-                "message", "typing", "online", "message-deleted", "message-viewed",
+                "message", "typing", "online", "message-deleted", "message-viewed", "message-edited",
                 "call-offer", "call-answer", "ice-candidate", "call-end",
                 "call-declined", "call-unavailable"
             )) {
@@ -102,7 +102,11 @@ object ChatClient {
         viewLimit: Int = 0,
         clientId: String = "",
         type: String = "text",
-        data: String = ""
+        data: String = "",
+        replyId: String = "",
+        replyFrom: String = "",
+        replyText: String = "",
+        replyType: String = "text"
     ) {
         if (to.isBlank()) return
         val s = socket ?: return
@@ -115,6 +119,10 @@ object ChatClient {
             .put("ttl", ttlMs)
             .put("viewLimit", viewLimit)
             .put("clientId", clientId)
+            .put("replyId", replyId)
+            .put("replyFrom", replyFrom)
+            .put("replyText", replyText)
+            .put("replyType", replyType)
         s.emit("message", payload)
     }
 

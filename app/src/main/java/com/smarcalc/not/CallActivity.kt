@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.smarcalc.not.databinding.ActivityCallBinding
 import com.smarcalc.not.net.ChatClient
+import com.smarcalc.not.data.Store
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -76,6 +77,9 @@ class CallActivity : BaseActivity() {
     private val pendingCandidates = mutableListOf<IceCandidate>()
     private var micOn = true
     private var frontCamera = true
+    private var callStartMs = 0L
+    private var accepted = false
+    private var logged = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -94,6 +98,7 @@ class CallActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityCallBinding.inflate(layoutInflater)
         setContentView(b.root)
+        Store.init(this)
 
         mode = intent.getStringExtra(EXTRA_MODE) ?: "outgoing"
         phone = intent.getStringExtra(EXTRA_PHONE) ?: ""
@@ -127,6 +132,7 @@ class CallActivity : BaseActivity() {
     }
 
     private fun acceptIncoming() {
+        accepted = true
         if (!hasPermissions()) {
             requestPermissions()
             return
@@ -202,7 +208,10 @@ class CallActivity : BaseActivity() {
                 runOnUiThread {
                     when (state) {
                         PeerConnection.IceConnectionState.CONNECTED,
-                        PeerConnection.IceConnectionState.COMPLETED -> b.tvStatus.text = "Terhubung"
+                        PeerConnection.IceConnectionState.COMPLETED -> {
+                            if (callStartMs == 0L) callStartMs = System.currentTimeMillis()
+                            b.tvStatus.text = "Terhubung"
+                        }
                         PeerConnection.IceConnectionState.DISCONNECTED -> b.tvStatus.text = "Koneksi terputus…"
                         PeerConnection.IceConnectionState.FAILED -> {
                             b.tvStatus.text = "Koneksi gagal"
@@ -429,6 +438,19 @@ class CallActivity : BaseActivity() {
     private fun endCall(sendEvent: Boolean) {
         if (sendEvent) {
             ChatClient.emitCall("call-end", JSONObject().put("to", phone))
+        }
+        if (!logged) {
+            logged = true
+            val dur = if (callStartMs > 0) (System.currentTimeMillis() - callStartMs) / 1000 else 0
+            val dir = when {
+                mode != "incoming" -> "out"
+                accepted -> "in"
+                else -> "missed"
+            }
+            try {
+                Store.addCallLog(phone, contactName.ifBlank { phone }, dir, System.currentTimeMillis(), dur)
+            } catch (_: Exception) {
+            }
         }
         try {
             videoCapturer?.stopCapture()

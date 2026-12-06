@@ -88,6 +88,12 @@ function publicMessage(m) {
     ttl: m.ttl || 0,
     viewLimit: m.viewLimit || 0,
     viewsLeft: m.viewsLeft || 0,
+    edited: !!m.edited,
+    editedAt: m.editedAt || 0,
+    replyId: m.replyId || '',
+    replyFrom: m.replyFrom || '',
+    replyText: m.replyText || '',
+    replyType: m.replyType || 'text',
   };
 }
 
@@ -365,6 +371,10 @@ io.on('connection', (socket) => {
     const stickerData = type === 'sticker' ? String(msg.data || '').slice(0, 700000) : '';
     const ttl = Math.max(0, Math.min(Number(msg.ttl) || 0, 7 * 24 * 60 * 60 * 1000));
     const viewLimit = Math.max(0, Math.min(Number(msg.viewLimit) || 0, 99));
+    const replyId = String(msg.replyId || '').slice(0, 80);
+    const replyFrom = String(msg.replyFrom || '').replace(/[^\d+]/g, '');
+    const replyText = String(msg.replyText || '').slice(0, 200);
+    const replyType = msg.replyType === 'sticker' ? 'sticker' : 'text';
     if (!to) return;
     if (type === 'text' && !text) return;
     if (type === 'sticker' && !stickerData) return;
@@ -382,6 +392,12 @@ io.on('connection', (socket) => {
       ttl,
       viewLimit,
       viewsLeft: viewLimit,
+      edited: false,
+      editedAt: 0,
+      replyId,
+      replyFrom,
+      replyText,
+      replyType,
     };
     data.messages.push(message);
     saveData();
@@ -409,6 +425,30 @@ io.on('connection', (socket) => {
       const s = onlineUsers.get(p);
       if (s) io.to(s).emit('message-viewed', out);
     }
+  });
+
+  socket.on('message-edit', (payloadIn) => {
+    const id = String((payloadIn && payloadIn.id) || '');
+    const text = String((payloadIn && payloadIn.text) || '').slice(0, 4000);
+    if (!id || !text) return;
+    const m = data.messages.find((x) => x.id === id);
+    if (!m || m.from !== socket.data.phone || m.type !== 'text') return;
+    m.text = text;
+    m.edited = true;
+    m.editedAt = Date.now();
+    saveData();
+    const out = { id, text, editedAt: m.editedAt, from: m.from, to: m.to };
+    for (const p of [m.from, m.to]) {
+      const s2 = onlineUsers.get(p);
+      if (s2) io.to(s2).emit('message-edited', out);
+    }
+  });
+
+  socket.on('message-delete', (payloadIn) => {
+    const id = String((payloadIn && payloadIn.id) || '');
+    const m = data.messages.find((x) => x.id === id);
+    if (!m || m.from !== socket.data.phone) return;
+    removeMessage(id);
   });
 
   socket.on('typing', (payload) => {

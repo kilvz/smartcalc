@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.smarcalc.not.data.Contact
+import com.smarcalc.not.data.CallLog
 import com.smarcalc.not.data.Store
 import com.smarcalc.not.databinding.ActivityChatListBinding
 import com.smarcalc.not.net.ChatClient
@@ -25,6 +26,16 @@ class ChatListActivity : BaseActivity() {
 
     private lateinit var b: ActivityChatListBinding
     private val adapter = ConversationAdapter { openChat(it) }
+    private val statusAdapter = StatusAdapter()
+    private val callAdapter = CallAdapter { log ->
+        Nav.open(
+            this,
+            Intent(this, CallActivity::class.java)
+                .putExtra(CallActivity.EXTRA_MODE, "outgoing")
+                .putExtra(CallActivity.EXTRA_PHONE, log.phone)
+                .putExtra(CallActivity.EXTRA_NAME, log.name.ifBlank { log.phone })
+        )
+    }
     private var tab = 0
     private var query = ""
 
@@ -38,11 +49,18 @@ class ChatListActivity : BaseActivity() {
         b.recycler.layoutManager = LinearLayoutManager(this)
         b.recycler.adapter = adapter
         b.recycler.addItemDecoration(SimpleDivider(this))
+        b.updatesRecycler.layoutManager = LinearLayoutManager(this)
+        b.updatesRecycler.adapter = statusAdapter
+        b.callsRecycler.layoutManager = LinearLayoutManager(this)
+        b.callsRecycler.adapter = callAdapter
+        b.rowCallLink.setOnClickListener {
+            Toast.makeText(this, "Link panggilan segera hadir", Toast.LENGTH_SHORT).show()
+        }
         b.avatarHeader.text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
 
         b.fab.setOnClickListener { Nav.open(this, Intent(this, NewChatActivity::class.java)) }
         b.avatarHeader.setOnClickListener { Nav.open(this, Intent(this, SettingsActivity::class.java)) }
-        b.btnSearch.setOnClickListener { showSearch() }
+        b.btnSearch.setOnClickListener { Nav.open(this, Intent(this, SearchActivity::class.java)) }
         b.btnCamera.setOnClickListener {
             Toast.makeText(this, "Kamera cepat segera hadir", Toast.LENGTH_SHORT).show()
         }
@@ -77,13 +95,12 @@ class ChatListActivity : BaseActivity() {
     private fun selectTab(index: Int) {
         tab = index
         b.chatsPage.visibility = if (index == 0) View.VISIBLE else View.GONE
-        b.tvPlaceholder.visibility = if (index == 0) View.GONE else View.VISIBLE
+        b.updatesPage.visibility = if (index == 1) View.VISIBLE else View.GONE
+        b.callsPage.visibility = if (index == 3) View.VISIBLE else View.GONE
+        b.tvPlaceholder.visibility = if (index == 2) View.VISIBLE else View.GONE
         b.fab.visibility = if (index == 0) View.VISIBLE else View.GONE
-        b.tvPlaceholder.text = when (index) {
-            1 -> "Belum ada pembaruan status"
-            2 -> "Belum ada komunitas"
-            else -> "Belum ada panggilan"
-        }
+        b.tvPlaceholder.text = "Belum ada komunitas"
+        refresh()
         val icons = listOf(b.navChatsIcon, b.navUpdatesIcon, b.navCommunitiesIcon, b.navCallsIcon)
         val labels = listOf(b.navChatsLabel, b.navUpdatesLabel, b.navCommunitiesLabel, b.navCallsLabel)
         val on = 0xFF25D366.toInt()
@@ -102,28 +119,10 @@ class ChatListActivity : BaseActivity() {
         }
         adapter.submit(items)
         b.tvEmpty.visibility = if (items.isEmpty() && tab == 0) View.VISIBLE else View.GONE
-    }
-
-    private fun showSearch() {
-        val input = EditText(this).apply {
-            hint = "Cari nama atau nomor"
-            setText(query)
-            setTextColor(0xFFE9EDEF.toInt())
-            setHintTextColor(0xFF8696A0.toInt())
-        }
-        Dialogs.builder(this)
-            .setTitle("Cari chat")
-            .setView(input)
-            .setPositiveButton("Cari") { _, _ ->
-                query = input.text.toString().trim()
-                refresh()
-            }
-            .setNeutralButton("Hapus filter") { _, _ ->
-                query = ""
-                refresh()
-            }
-            .setNegativeButton("Tutup", null)
-            .show()
+        statusAdapter.submit(all)
+        val logs = Store.callLogs()
+        callAdapter.submit(logs)
+        b.tvNoCalls.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun openChat(c: Contact) {
@@ -171,7 +170,13 @@ class ChatListActivity : BaseActivity() {
                             mediaPath = path,
                             ttlMs = m.optLong("ttl"),
                             viewLimit = m.optInt("viewLimit"),
-                            id = id
+                            id = id,
+                            edited = m.optBoolean("edited"),
+                            editedAt = m.optLong("editedAt"),
+                            replyId = m.optString("replyId"),
+                            replyFrom = m.optString("replyFrom"),
+                            replyText = m.optString("replyText"),
+                            replyType = m.optString("replyType", "text")
                         )
                     }
                     runOnUiThread { refresh() }
@@ -211,7 +216,13 @@ class ChatListActivity : BaseActivity() {
                     mediaPath = path,
                     ttlMs = m.optLong("ttl"),
                     viewLimit = m.optInt("viewLimit"),
-                    id = sid
+                    id = sid,
+                    edited = m.optBoolean("edited"),
+                    editedAt = m.optLong("editedAt"),
+                    replyId = m.optString("replyId"),
+                    replyFrom = m.optString("replyFrom"),
+                    replyText = m.optString("replyText"),
+                    replyType = m.optString("replyType", "text")
                 )
                 refresh()
             }
@@ -233,6 +244,82 @@ class ChatListActivity : BaseActivity() {
                         .putExtra(CallActivity.EXTRA_OFFER, data.optJSONObject("offer")?.toString() ?: "")
                 )
             }
+        }
+    }
+
+    private inner class StatusAdapter : RecyclerView.Adapter<StatusAdapter.VH>() {
+
+        private var items: List<Contact> = emptyList()
+
+        fun submit(list: List<Contact>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH =
+            VH(layoutInflater.inflate(R.layout.item_status, parent, false))
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val c = items[position]
+            holder.avatar.text = Fmt.initial(c.name)
+            holder.name.text = c.name
+            val last = Store.lastMessage(c.id)
+            holder.sub.text = last?.let { Fmt.time(it.ts) } ?: "Baru saja"
+            holder.itemView.setOnClickListener {
+                Toast.makeText(this@ChatListActivity, "Status segera hadir", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val avatar: TextView = v.findViewById(R.id.avatar)
+            val name: TextView = v.findViewById(R.id.tvName)
+            val sub: TextView = v.findViewById(R.id.tvSub)
+        }
+    }
+
+    private inner class CallAdapter(
+        private val onClick: (CallLog) -> Unit
+    ) : RecyclerView.Adapter<CallAdapter.VH>() {
+
+        private var items: List<CallLog> = emptyList()
+
+        fun submit(list: List<CallLog>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH =
+            VH(layoutInflater.inflate(R.layout.item_call, parent, false))
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val log = items[position]
+            val missed = log.direction == "missed"
+            holder.avatar.text = Fmt.initial(log.name.ifBlank { log.phone })
+            holder.name.text = log.name.ifBlank { log.phone }
+            holder.name.setTextColor(if (missed) 0xFFE53935.toInt() else 0xFFE9EDEF.toInt())
+            holder.arrow.text = if (log.direction == "out") "↗" else "↙"
+            holder.arrow.setTextColor(if (missed) 0xFFE53935.toInt() else 0xFF25D366.toInt())
+            val dur = if (log.durSec > 0) {
+                " · " + (log.durSec / 60) + ":" + String.format("%02d", log.durSec % 60)
+            } else {
+                ""
+            }
+            holder.sub.text = Fmt.callTime(log.ts) + dur
+            holder.sub.setTextColor(if (missed) 0xFFE53935.toInt() else 0xFF8696A0.toInt())
+            holder.video.setColorFilter(0xFF25D366.toInt())
+            holder.itemView.setOnClickListener { onClick(log) }
+        }
+
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val avatar: TextView = v.findViewById(R.id.avatar)
+            val name: TextView = v.findViewById(R.id.tvName)
+            val arrow: TextView = v.findViewById(R.id.tvArrow)
+            val sub: TextView = v.findViewById(R.id.tvSub)
+            val video: android.widget.ImageView = v.findViewById(R.id.ivVideo)
         }
     }
 

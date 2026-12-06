@@ -1,6 +1,10 @@
 package com.smarcalc.not
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.EditText
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -55,6 +59,65 @@ class ConversationActivity : BaseActivity() {
             "🍺", "🍻", "🥂", "🏆", "⚽", "🏀", "🎮", "🎧", "🎵", "🎶", "📱", "💻", "📷", "🚀",
             "🌍", "🌈", "☀️", "🌙", "⛅", "🌧️", "❄️", "⚡", "💧", "🌊"
         )
+
+        private val EMOJI_NAMES = mapOf(
+            "😀" to "senyum grin senang", "😁" to "senyum lebar grin", "😂" to "ketawa tertawa nangis laugh cry",
+            "🤣" to "ngakak tertawa keras rofl", "😃" to "senang happy", "😄" to "senang happy",
+            "😅" to "keringat senyum sweat", "😆" to "tertawa laugh", "😉" to "kedip wink",
+            "😊" to "tersipu blush senyum", "😋" to "enak yummy lidah", "😎" to "keren cool kacamata",
+            "😍" to "cinta love mata hati", "🥰" to "sayang cinta love", "😘" to "cium kiss",
+            "😗" to "cium kiss", "🙂" to "senyum tipis", "🤗" to "peluk hug",
+            "🤩" to "bintang kagum star", "🤔" to "mikir bingung think", "🤨" to "curiga alis",
+            "😐" to "datar netral", "😑" to "tanpa ekspresi", "😶" to "diam bisu",
+            "🙄" to "mata bosan roll", "😏" to "menyeringai smirk", "😣" to "berjuang kesal",
+            "😥" to "sedih keringat", "😮" to "kaget wow", "🤐" to "mulut tertutup diam",
+            "😯" to "kaget takjub", "😪" to "ngantuk mengantuk", "😫" to "lelah frustasi",
+            "🥱" to "ngantuk menguap", "😴" to "tidur ngantuk", "😌" to "lega tenang",
+            "😛" to "lidah julur", "😜" to "lidah kedip", "😝" to "lidah", "🤤" to "ngiler",
+            "😒" to "bosan sebal", "😓" to "sedih keringat cemas", "😔" to "sedih kecewa",
+            "😕" to "bingung ragu", "🙃" to "terbalik", "🤑" to "uang kaya money",
+            "😲" to "kaget terkejut", "☹️" to "sedih", "🙁" to "sedih", "😖" to "frustasi bingung",
+            "😞" to "kecewa sedih", "😟" to "khawatir cemas", "😤" to "marah kesal",
+            "😢" to "menangis sedih cry", "😭" to "nangis keras cry", "😦" to "sedih kaget",
+            "😧" to "kaget takut", "😨" to "takut cemas", "😩" to "lelah frustasi",
+            "🤯" to "pikiran meledak mind blown", "😬" to "meringis ngilu", "😰" to "cemas keringat",
+            "😱" to "teriak takut scream", "🥵" to "panas gerah", "🥶" to "dingin beku",
+            "😳" to "malu merah", "🤪" to "gila konyol crazy", "😵" to "pusing mabuk",
+            "🥴" to "mabuk pusing", "😠" to "marah angry", "😡" to "marah merah",
+            "🤬" to "marah sumpah serapah", "😷" to "masker sakit", "🤒" to "demam sakit",
+            "🤕" to "sakit kepala", "🤢" to "mual jijik", "🤮" to "muntah", "🤧" to "bersin pilek",
+            "😇" to "malaikat innocent", "🥳" to "pesta party rayakan", "🥺" to "memelas mengemis",
+            "🤠" to "koboi cowboy", "🤡" to "badut clown", "🤥" to "bohong", "🤫" to "diam shh rahasia",
+            "🤭" to "tutup mulut malu", "🧐" to "monokel selidik", "🤓" to "kutu buku nerd",
+            "😈" to "iblis devil jahat", "👻" to "hantu ghost", "💀" to "tengkorak skull mati",
+            "👽" to "alien", "🤖" to "robot", "🎃" to "labu halloween",
+            "❤️" to "hati cinta love merah", "🧡" to "hati oranye", "💛" to "hati kuning",
+            "💚" to "hati hijau", "💙" to "hati biru", "💜" to "hati ungu", "🖤" to "hati hitam",
+            "🤍" to "hati putih", "💔" to "hati retak patah hati", "💕" to "hati cinta love",
+            "💓" to "hati berdetak", "💗" to "hati tumbuh", "💖" to "hati berkilau cinta",
+            "👍" to "jempol like bagus oke", "👎" to "tidak suka jelek", "👌" to "oke sempurna ok",
+            "✌️" to "damai victory dua", "🤞" to "beruntung semoga luck", "🤟" to "metal rock cinta",
+            "🤘" to "rock metal", "🤙" to "santai telepon call me", "👈" to "kiri", "👉" to "kanan",
+            "👆" to "atas", "👇" to "bawah", "☝️" to "satu tunjuk", "✋" to "berhenti tangan",
+            "🖐" to "tangan lima", "🖖" to "spock vulkan", "👋" to "lambaikan halo hai",
+            "🤝" to "jabat tangan salaman setuju", "🙏" to "terima kasih doa tolong maaf",
+            "💪" to "kuat otot semangat", "✍️" to "menulis tangan", "💅" to "kuku manicure",
+            "👀" to "mata lihat", "🔥" to "api panas menyala hot", "✨" to "berkilau bintang sparkles",
+            "⭐" to "bintang star", "🌟" to "bersinar bintang", "💫" to "pusing bintang",
+            "💥" to "ledakan boom tabrakan", "💯" to "seratus sempurna 100", "🎉" to "pesta party selebrasi",
+            "🎊" to "pesta confetti rayakan", "🎁" to "hadiah kado gift", "🎈" to "balon ulang tahun",
+            "🎂" to "kue ulang tahun birthday cake", "🍰" to "kue dessert manis", "☕" to "kopi coffee teh",
+            "🍕" to "pizza", "🍔" to "burger", "🍟" to "kentang fries", "🌮" to "taco makanan",
+            "🍿" to "popcorn film", "🍺" to "bir beer minum", "🍻" to "bersulang bir cheers",
+            "🥂" to "bersulang sampanye", "🏆" to "trofi juara piala menang", "⚽" to "bola sepak soccer",
+            "🏀" to "basket bola", "🎮" to "game permainan controller", "🎧" to "headphone musik dengar",
+            "🎵" to "musik nada lagu", "🎶" to "musik nada lagu", "📱" to "ponsel hp telepon smartphone",
+            "💻" to "laptop komputer", "📷" to "kamera foto", "🚀" to "roket luar angkasa",
+            "🌍" to "bumi dunia globe", "🌈" to "pelangi rainbow", "☀️" to "matahari cerah sunny",
+            "🌙" to "bulan malam", "⛅" to "cuaca cerah berawan", "🌧️" to "hujan",
+            "❄️" to "salju dingin snow", "⚡" to "petir listrik kilat", "💧" to "air tetes drop",
+            "🌊" to "ombak laut gelombang"
+        )
     }
 
     private lateinit var b: ActivityConversationBinding
@@ -65,6 +128,9 @@ class ConversationActivity : BaseActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var mode = "emoji"
     private var animateFrom = -1
+    private var replyingTo: Message? = null
+    private var emojiQuery = ""
+    private val emojiShown = mutableListOf<String>()
     private var stickers: List<File> = emptyList()
     private val pickAdapter = PickerAdapter()
 
@@ -183,6 +249,15 @@ class ConversationActivity : BaseActivity() {
         b.btnTtl.setOnClickListener { showTtlDialog() }
         b.btnView.setOnClickListener { showViewDialog() }
         updateChatIcons()
+        b.btnReplyClose.setOnClickListener { clearReply() }
+        b.etEmojiSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                emojiQuery = s?.toString()?.trim().orEmpty()
+                applyEmojiFilter()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
 
         reload()
     }
@@ -225,6 +300,7 @@ class ConversationActivity : BaseActivity() {
         mode = which
         val wasHidden = b.pickerPanel.visibility != View.VISIBLE
         b.pickerPanel.visibility = View.VISIBLE
+        b.emojiSearchRow.visibility = if (which == "emoji") View.VISIBLE else View.GONE
         b.btnEmoji.setImageResource(R.drawable.ic_emoji)
         if (wasHidden) {
             b.pickerPanel.post {
@@ -239,7 +315,7 @@ class ConversationActivity : BaseActivity() {
         b.btnTabEmoji.setTextColor(if (which == "emoji") Store.theme.textPrimary else Store.theme.textSecondary)
         b.btnTabSticker.setTextColor(if (which == "sticker") Store.theme.textPrimary else Store.theme.textSecondary)
         if (which == "emoji") {
-            pickAdapter.submitEmojis(EMOJIS)
+            applyEmojiFilter()
         } else {
             stickers = StickerStore.list(this)
             pickAdapter.submitStickers(stickers)
@@ -335,26 +411,50 @@ class ConversationActivity : BaseActivity() {
         b.etMessage.setText("")
         val ttl = Store.ttlFor(contact.id)
         val view = Store.viewFor(contact.id)
-        val m = Store.addMessage(contact.id, text, fromMe = true, ttlMs = ttl, viewLimit = view)
+        val reply = replyingTo
+        val m = Store.addMessage(
+            contact.id, text, fromMe = true, ttlMs = ttl, viewLimit = view,
+            replyId = reply?.id ?: "",
+            replyFrom = if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
+            replyText = if (reply != null) replyPreviewText(reply) else "",
+            replyType = reply?.type ?: "text"
+        )
         reload(animateLast = true)
+        clearReply()
         if (contact.phone.isNotBlank()) {
-            ChatClient.send(contact.phone, text, ttl, view, m.id)
+            ChatClient.send(
+                contact.phone, text, ttl, view, m.id, "text", "",
+                reply?.id ?: "",
+                if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
+                if (reply != null) replyPreviewText(reply) else "",
+                reply?.type ?: "text"
+            )
         }
     }
 
     private fun sendSticker(file: File) {
         val ttl = Store.ttlFor(contact.id)
         val view = Store.viewFor(contact.id)
+        val reply = replyingTo
         val m = Store.addMessage(
             contact.id, "", fromMe = true, type = "sticker",
-            mediaPath = file.absolutePath, ttlMs = ttl, viewLimit = view
+            mediaPath = file.absolutePath, ttlMs = ttl, viewLimit = view,
+            replyId = reply?.id ?: "",
+            replyFrom = if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
+            replyText = if (reply != null) replyPreviewText(reply) else "",
+            replyType = reply?.type ?: "text"
         )
         reload(animateLast = true)
         hidePicker()
+        clearReply()
         if (contact.phone.isNotBlank()) {
             ChatClient.send(
                 contact.phone, "", ttl, view, m.id, "sticker",
-                StickerStore.base64(file)
+                StickerStore.base64(file),
+                reply?.id ?: "",
+                if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
+                if (reply != null) replyPreviewText(reply) else "",
+                reply?.type ?: "text"
             )
         }
     }
@@ -375,6 +475,7 @@ class ConversationActivity : BaseActivity() {
         val viewOn = Store.viewFor(contact.id) > 0
         b.btnTtl.setColorFilter(if (ttlOn) 0xFF25D366.toInt() else 0xFFFFFFFF.toInt())
         b.btnView.setColorFilter(if (viewOn) 0xFF25D366.toInt() else 0xFFFFFFFF.toInt())
+        b.replyBar.backgroundTintList = android.content.res.ColorStateList.valueOf(Store.theme.header)
     }
 
     private fun showTtlDialog() {
@@ -480,6 +581,114 @@ class ConversationActivity : BaseActivity() {
         popup.show()
     }
 
+    private fun replyPreviewText(m: Message): String =
+        if (m.type == "sticker") "Stiker" else m.text.replace("\n", " ").take(120)
+
+    private fun senderLabel(phone: String): String = when (phone) {
+        Store.phone -> "Anda"
+        contact.phone -> contact.name
+        else -> phone.ifBlank { contact.name }
+    }
+
+    private fun startReply(m: Message) {
+        replyingTo = m
+        b.tvReplyName.text = senderLabel(if (m.fromMe) Store.phone else contact.phone)
+        b.tvReplyText.text = replyPreviewText(m)
+        b.replyBar.visibility = View.VISIBLE
+        b.replyBar.alpha = 0f
+        b.replyBar.animate().alpha(1f).setDuration(160).start()
+        b.etMessage.requestFocus()
+    }
+
+    private fun clearReply() {
+        replyingTo = null
+        b.replyBar.visibility = View.GONE
+    }
+
+    private fun applyEmojiFilter() {
+        emojiShown.clear()
+        if (emojiQuery.isEmpty()) {
+            emojiShown.addAll(recentEmojis())
+            for (e in EMOJIS) {
+                if (e !in emojiShown) emojiShown.add(e)
+            }
+        } else {
+            val q = emojiQuery.lowercase()
+            emojiShown.addAll(EMOJIS.filter { EMOJI_NAMES[it]?.contains(q) == true || it == emojiQuery })
+        }
+        pickAdapter.submitEmojis(emojiShown.toList())
+    }
+
+    private fun recentEmojis(): List<String> {
+        val raw = getSharedPreferences("smartcalc_recent", MODE_PRIVATE).getString("list", "") ?: ""
+        return raw.split(",").filter { it.isNotBlank() }
+    }
+
+    private fun pushRecentEmoji(e: String) {
+        val list = recentEmojis().toMutableList()
+        list.remove(e)
+        list.add(0, e)
+        getSharedPreferences("smartcalc_recent", MODE_PRIVATE).edit()
+            .putString("list", list.take(21).joinToString(","))
+            .apply()
+    }
+
+    private fun showMessageMenu(m: Message) {
+        val items = mutableListOf("Balas")
+        if (m.type == "text" && m.text.isNotBlank()) items.add("Salin teks")
+        if (m.fromMe && m.type == "text") items.add("Edit")
+        items.add("Hapus")
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setItems(items.toTypedArray()) { _, which ->
+                when (items[which]) {
+                    "Balas" -> startReply(m)
+                    "Salin teks" -> {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("pesan", m.text))
+                        Toast.makeText(this, "Tersalin", Toast.LENGTH_SHORT).show()
+                    }
+                    "Edit" -> showEditMessage(m)
+                    "Hapus" -> confirmDelete(m)
+                }
+            }
+            .show()
+    }
+
+    private fun showEditMessage(m: Message) {
+        val input = EditText(this).apply {
+            setText(m.text)
+            setSelection(m.text.length)
+        }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Edit pesan")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isNotEmpty() && Store.editMessage(m.id, t)) {
+                    ChatClient.emitCall("message-edit", JSONObject().put("id", m.id).put("text", t))
+                    reload()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun confirmDelete(m: Message) {
+        if (!m.fromMe) {
+            if (Store.deleteMessage(m.id)) reload()
+            return
+        }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Hapus pesan")
+            .setMessage("Pesan akan dihapus untuk semua orang.")
+            .setPositiveButton("Hapus") { _, _ ->
+                ChatClient.emitCall("message-delete", JSONObject().put("id", m.id))
+                if (Store.deleteMessage(m.id)) reload()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     private fun startCall() {
         if (contact.phone.isBlank()) {
             Toast.makeText(this, "Kontak ini belum punya nomor HP", Toast.LENGTH_SHORT).show()
@@ -511,6 +720,14 @@ class ConversationActivity : BaseActivity() {
             }
             "message-viewed" -> {
                 if (Store.setViewsLeft(data.optString("id"), data.optInt("viewsLeft", 0))) reload()
+            }
+            "message-edited" -> {
+                val cid = Store.applyEdit(
+                    data.optString("id"),
+                    data.optString("text"),
+                    data.optLong("editedAt")
+                )
+                if (cid == contact.id) reload()
             }
             "call-offer" -> {
                 val from = data.optString("from")
@@ -547,13 +764,19 @@ class ConversationActivity : BaseActivity() {
                 Store.addMessage(
                     other.id, "", false, m.optLong("ts", System.currentTimeMillis()),
                     markUnread = true, type = "sticker", mediaPath = p,
-                    ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid
+                    ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid,
+                    edited = m.optBoolean("edited"), editedAt = m.optLong("editedAt"),
+                    replyId = m.optString("replyId"), replyFrom = m.optString("replyFrom"),
+                    replyText = m.optString("replyText"), replyType = m.optString("replyType", "text")
                 )
             } else {
                 Store.addMessage(
                     other.id, m.optString("text"), false,
                     m.optLong("ts", System.currentTimeMillis()), markUnread = true,
-                    ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid
+                    ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid,
+                    edited = m.optBoolean("edited"), editedAt = m.optLong("editedAt"),
+                    replyId = m.optString("replyId"), replyFrom = m.optString("replyFrom"),
+                    replyText = m.optString("replyText"), replyType = m.optString("replyType", "text")
                 )
             }
             return
@@ -568,7 +791,10 @@ class ConversationActivity : BaseActivity() {
             contact.id, m.optString("text"), false,
             m.optLong("ts", System.currentTimeMillis()), markUnread = false,
             type = type, mediaPath = path,
-            ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid
+            ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid,
+            edited = m.optBoolean("edited"), editedAt = m.optLong("editedAt"),
+            replyId = m.optString("replyId"), replyFrom = m.optString("replyFrom"),
+            replyText = m.optString("replyText"), replyType = m.optString("replyType", "text")
         )
         reload(animateLast = true)
         Store.markRead(contact.id)
@@ -632,6 +858,23 @@ class ConversationActivity : BaseActivity() {
             holder.root.gravity = if (mine) Gravity.END else Gravity.START
             holder.bubble.background = Ui.bubble(t, mine)
             holder.time.setTextColor(Ui.bubbleTime(t))
+            val longClick = View.OnLongClickListener {
+                showMessageMenu(m)
+                true
+            }
+            holder.bubble.setOnLongClickListener(longClick)
+            holder.text.setOnLongClickListener(longClick)
+            holder.sticker.setOnLongClickListener(longClick)
+            holder.root.setOnLongClickListener(longClick)
+
+            if (m.replyId.isNotBlank()) {
+                holder.quoteBox.visibility = View.VISIBLE
+                holder.quoteName.text = senderLabel(m.replyFrom)
+                holder.quoteName.setTextColor(t.accent)
+                holder.quoteText.text = if (m.replyType == "sticker") "Stiker" else m.replyText
+            } else {
+                holder.quoteBox.visibility = View.GONE
+            }
 
             val locked = !mine && m.viewLimit > 0 && m.viewsLeft > 0
             val sticker = m.type == "sticker"
@@ -659,10 +902,11 @@ class ConversationActivity : BaseActivity() {
                 m.viewLimit > 0 -> " · ${m.viewLimit}×"
                 else -> ""
             }
+            val editedSuffix = if (m.edited) " · Diedit " + Fmt.chatTime(m.editedAt) else ""
             holder.time.text = if (mine) {
-                Fmt.chatTime(m.ts) + " ✓✓" + suffix
+                Fmt.chatTime(m.ts) + " ✓✓" + suffix + editedSuffix
             } else {
-                Fmt.chatTime(m.ts) + suffix
+                Fmt.chatTime(m.ts) + suffix + editedSuffix
             }
         }
 
@@ -672,6 +916,9 @@ class ConversationActivity : BaseActivity() {
             val text: TextView = v.findViewById(R.id.tvText)
             val sticker: ImageView = v.findViewById(R.id.ivSticker)
             val time: TextView = v.findViewById(R.id.tvTime)
+            val quoteBox: LinearLayout = v.findViewById(R.id.quoteBox)
+            val quoteName: TextView = v.findViewById(R.id.tvQuoteName)
+            val quoteText: TextView = v.findViewById(R.id.tvQuoteText)
         }
 
         inner class DateVH(v: View) : RecyclerView.ViewHolder(v) {
@@ -745,6 +992,8 @@ class ConversationActivity : BaseActivity() {
     }
 
     private fun insertEmoji(emoji: String) {
+        pushRecentEmoji(emoji)
+        if (emojiQuery.isEmpty()) applyEmojiFilter()
         val et = b.etMessage
         val start = et.selectionStart.coerceAtLeast(0)
         val end = et.selectionEnd.coerceAtLeast(0)
