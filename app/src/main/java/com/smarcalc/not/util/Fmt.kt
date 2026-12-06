@@ -41,6 +41,29 @@ object Fmt {
         }
     }
 
+    /** Label box tanggal sticky di atas chat: Hari ini / Kemarin / nama hari / tanggal penuh. */
+    fun stickyLabel(ts: Long): String {
+        if (ts <= 0) return ""
+        val startOfDay = { t: Long ->
+            val c = Calendar.getInstance().apply {
+                timeInMillis = t
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }
+            c.timeInMillis
+        }
+        val diffDays = ((startOfDay(System.currentTimeMillis()) - startOfDay(ts)) / 86_400_000L).toInt()
+        return when {
+            diffDays <= 0 -> "Hari ini"
+            diffDays == 1 -> "Kemarin"
+            diffDays in 2..6 -> SimpleDateFormat("EEEE", Locale("id", "ID")).format(Date(ts))
+            else -> dayLabel(ts)
+        }
+    }
+
+    fun isToday(ts: Long): Boolean =
+        dayKey(ts) == dayKey(System.currentTimeMillis())
+
     fun recentTime(ts: Long): String {
         if (ts <= 0) return ""
         val diffSec = (System.currentTimeMillis() - ts) / 1000

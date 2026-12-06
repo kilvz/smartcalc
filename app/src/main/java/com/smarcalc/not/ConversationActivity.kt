@@ -582,6 +582,11 @@ class ConversationActivity : BaseActivity() {
         layout.stackFromEnd = true
         b.recycler.layoutManager = layout
         b.recycler.adapter = adapter
+        b.recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                updateStickyDate()
+            }
+        })
 
         b.pickerRecycler.layoutManager = GridLayoutManager(this, 7)
         b.pickerRecycler.adapter = pickAdapter
@@ -678,6 +683,66 @@ class ConversationActivity : BaseActivity() {
         adapter.notifyDataSetChanged()
         if (rows.isNotEmpty()) b.recycler.scrollToPosition(rows.size - 1)
         if (animateLast) b.recycler.post { animateFrom = -1 }
+        b.recycler.post { updateStickyDate() }
+    }
+
+    private val stickyFadeRunnable = object : Runnable {
+        override fun run() {
+            // Sembunyikan hanya bila masih di bawah hari ini (gaya WhatsApp: fade saat idle di pesan terbaru).
+            val lm = b.recycler.layoutManager as? LinearLayoutManager ?: return
+            val lastChild = lm.findViewByPosition(rows.size - 1)
+            val atBottom = lastChild != null &&
+                kotlin.math.abs(lastChild.bottom - (b.recycler.height - b.recycler.paddingBottom)) <= 4
+            if (atBottom) {
+                b.tvStickyDate.visibility = View.GONE
+            }
+        }
+    }
+
+    /** Box tanggal sticky di atas daftar chat (gaya WhatsApp): menempel di atas-tengah,
+     *  isinya tanggal pesan pertama yang terlihat, berganti saat hari berganti, dan
+     *  terdorong saat divider tanggal berikutnya mendekat. */
+    private fun updateStickyDate() {
+        val lm = b.recycler.layoutManager as? LinearLayoutManager ?: return
+        val firstPos = lm.findFirstVisibleItemPosition()
+        if (firstPos == RecyclerView.NO_POSITION || firstPos !in rows.indices) {
+            b.tvStickyDate.visibility = View.GONE
+            return
+        }
+        // Tanggal dari pesan pertama yang terlihat (lewati baris divider bila perlu).
+        var msgPos = firstPos
+        while (msgPos < rows.size && rows[msgPos] !is Message) msgPos++
+        if (msgPos >= rows.size) {
+            b.tvStickyDate.visibility = View.GONE
+            return
+        }
+        val msg = rows[msgPos] as Message
+        b.tvStickyDate.text = Fmt.stickyLabel(msg.ts)
+        b.tvStickyDate.visibility = View.VISIBLE
+        // Efek "terdorong" saat divider tanggal berikutnya mendekat ke atas.
+        b.tvStickyDate.translationY = 0f
+        val chipH = b.tvStickyDate.height
+        if (chipH > 0) {
+            val dp = resources.displayMetrics.density
+            val topLimit = chipH + (10 * dp).toInt()
+            for (p in msgPos until rows.size) {
+                if (rows[p] is String) {
+                    val child = lm.findViewByPosition(p) ?: break
+                    if (child.top < topLimit) {
+                        b.tvStickyDate.translationY = (child.top - topLimit).toFloat()
+                    }
+                    break
+                }
+            }
+        }
+        // Di pesan terbaru hari ini, box memudar setelah idle di posisi paling bawah (seperti WhatsApp).
+        handler.removeCallbacks(stickyFadeRunnable)
+        val lastChild = lm.findViewByPosition(rows.size - 1)
+        val atBottom = lastChild != null &&
+            kotlin.math.abs(lastChild.bottom - (b.recycler.height - b.recycler.paddingBottom)) <= 4
+        if (atBottom && Fmt.isToday(msg.ts)) {
+            handler.postDelayed(stickyFadeRunnable, 1800)
+        }
     }
 
     private fun showPicker(which: String) {
