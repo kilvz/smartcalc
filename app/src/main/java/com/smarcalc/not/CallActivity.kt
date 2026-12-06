@@ -11,6 +11,8 @@ import androidx.core.content.ContextCompat
 import com.smarcalc.not.databinding.ActivityCallBinding
 import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.data.Store
+import com.smarcalc.not.util.Fmt
+import com.smarcalc.not.util.Notifier
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -49,6 +51,7 @@ class CallActivity : BaseActivity() {
         const val EXTRA_PHONE = "phone"
         const val EXTRA_NAME = "name"
         const val EXTRA_OFFER = "offer"
+        const val EXTRA_AUDIO_ONLY = "audio_only"
 
         private const val VIDEO_WIDTH = 1280
         private const val VIDEO_HEIGHT = 720
@@ -80,12 +83,18 @@ class CallActivity : BaseActivity() {
     private var callStartMs = 0L
     private var accepted = false
     private var logged = false
+    private var audioOnly = false
+    private var vibrator: android.os.Vibrator? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        val ok = result[Manifest.permission.CAMERA] == true &&
+        val ok = if (audioOnly) {
             result[Manifest.permission.RECORD_AUDIO] == true
+        } else {
+            result[Manifest.permission.CAMERA] == true &&
+                result[Manifest.permission.RECORD_AUDIO] == true
+        }
         if (!ok) {
             Toast.makeText(this, "Izin kamera dan mikrofon diperlukan untuk panggilan video", Toast.LENGTH_LONG).show()
             finish()
@@ -104,6 +113,17 @@ class CallActivity : BaseActivity() {
         phone = intent.getStringExtra(EXTRA_PHONE) ?: ""
         contactName = intent.getStringExtra(EXTRA_NAME) ?: phone
         incomingOffer = intent.getStringExtra(EXTRA_OFFER) ?: ""
+        audioOnly = intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false)
+        if (audioOnly) {
+            b.localView.visibility = View.GONE
+            b.remoteView.visibility = View.GONE
+            b.btnSwitch.visibility = View.GONE
+            b.avatarCenter.visibility = View.VISIBLE
+            b.avatarCenter.text = com.smarcalc.not.util.Fmt.initial(contactName.ifBlank { phone })
+            b.tvStatus.text = "Panggilan suara masuk…"
+            b.btnAccept.text = "📞"
+        }
+        if (mode == "incoming") startRingVibration()
 
         b.tvName.text = contactName
         b.tvStatus.text = if (mode == "incoming") "Panggilan video masuk…" else "Memanggil…"
@@ -123,16 +143,24 @@ class CallActivity : BaseActivity() {
         if (hasPermissions()) onPermissionsReady() else requestPermissions()
     }
 
-    private fun hasPermissions(): Boolean =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    private fun hasPermissions(): Boolean {
+        val audio = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (audioOnly) return audio
+        val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        return audio && camera
+    }
 
     private fun requestPermissions() {
-        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        if (audioOnly) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+        } else {
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+        }
     }
 
     private fun acceptIncoming() {
         accepted = true
+        stopRingVibration()
         if (!hasPermissions()) {
             requestPermissions()
             return
@@ -278,14 +306,16 @@ class CallActivity : BaseActivity() {
             audioTrack = f.createAudioTrack("audio0", audioSource)
             p.addTrack(audioTrack, listOf("stream0"))
 
-            videoSource = f.createVideoSource(false)
-            videoTrack = f.createVideoTrack("video0", videoSource)
-            surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
-            videoCapturer = createCameraCapturer(frontCamera)
-            videoCapturer?.initialize(surfaceHelper, applicationContext, videoSource!!.capturerObserver)
-            videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
-            videoTrack?.addSink(b.localView)
-            p.addTrack(videoTrack, listOf("stream0"))
+            if (!audioOnly) {
+                videoSource = f.createVideoSource(false)
+                videoTrack = f.createVideoTrack("video0", videoSource)
+                surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
+                videoCapturer = createCameraCapturer(frontCamera)
+                videoCapturer?.initialize(surfaceHelper, applicationContext, videoSource!!.capturerObserver)
+                videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+                videoTrack?.addSink(b.localView)
+                p.addTrack(videoTrack, listOf("stream0"))
+            }
 
             tuneVideoQuality()
         } catch (e: Exception) {
@@ -341,7 +371,7 @@ class CallActivity : BaseActivity() {
                     "call-offer",
                     JSONObject()
                         .put("to", phone)
-                        .put("video", true)
+                        .put("video", !audioOnly)
                         .put("offer", JSONObject().put("type", "offer").put("sdp", sdp.description))
                 )
             }
@@ -435,7 +465,29 @@ class CallActivity : BaseActivity() {
         capturer.switchCamera(null)
     }
 
+    private fun startRingVibration() {
+        try {
+            val v = getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+            val pattern = longArrayOf(0, 450, 250, 450, 250)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                v.vibrate(android.os.VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION") v.vibrate(pattern, 0)
+            }
+            vibrator = v
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopRingVibration() {
+        try {
+            vibrator?.cancel()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun endCall(sendEvent: Boolean) {
+        stopRingVibration()
         if (sendEvent) {
             ChatClient.emitCall("call-end", JSONObject().put("to", phone))
         }
@@ -448,7 +500,12 @@ class CallActivity : BaseActivity() {
                 else -> "missed"
             }
             try {
-                Store.addCallLog(phone, contactName.ifBlank { phone }, dir, System.currentTimeMillis(), dur)
+                Store.addCallLog(phone, contactName.ifBlank { phone }, dir, System.currentTimeMillis(), dur, !audioOnly)
+                if (dir == "missed") {
+                    val nm = contactName.ifBlank { phone }
+                    val cnt = Store.missedByPhone()[phone] ?: 1
+                    Notifier.postCoded(this, "M. C. ${Fmt.initialsOf(nm)} = $cnt", phone, missed = true)
+                }
             } catch (_: Exception) {
             }
         }
@@ -482,6 +539,7 @@ class CallActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        stopRingVibration()
         ChatClient.listener = null
         super.onDestroy()
     }

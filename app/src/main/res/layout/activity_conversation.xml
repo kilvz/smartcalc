@@ -77,6 +77,14 @@
             android:contentDescription="Batas kali dilihat" />
 
         <ImageView
+            android:id="@+id/btnVoice"
+            android:layout_width="38dp"
+            android:layout_height="40dp"
+            android:padding="9dp"
+            android:src="@drawable/ic_call"
+            android:contentDescription="Panggilan suara" />
+
+        <ImageView
             android:id="@+id/btnCall"
             android:layout_width="38dp"
             android:layout_height="40dp"

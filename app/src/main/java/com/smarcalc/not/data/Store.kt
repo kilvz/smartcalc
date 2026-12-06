@@ -37,7 +37,8 @@ data class CallLog(
     val name: String,
     val ts: Long,
     val direction: String, // out | in | missed
-    val durSec: Long
+    val durSec: Long,
+    val video: Boolean = true
 )
 
 data class ChatTheme(
@@ -115,6 +116,7 @@ object Store {
     var passHash: String = ""
     var accountToken: String = ""
     var pendingSync: Boolean = false
+    var lastCallSeenTs: Long = 0L
     var themeId: String = "dark"
     var secretTtlMs: Long = 0L
     var viewLimit: Int = 0
@@ -149,6 +151,7 @@ object Store {
             passHash = root.optString("passHash", "")
             accountToken = root.optString("accountToken", "")
             pendingSync = root.optBoolean("pendingSync", false)
+            lastCallSeenTs = root.optLong("callSeen", 0L)
             // Migrasi dari server lama (kilvrelay:3010 -> domain publik baru).
             if (serverUrl.startsWith("http://kilvrelay")) {
                 serverUrl = DEFAULT_SERVER
@@ -186,7 +189,8 @@ object Store {
                         o.optString("n", ""),
                         o.optLong("ts", 0L),
                         o.optString("d", "out"),
-                        o.optLong("dur", 0L)
+                        o.optLong("dur", 0L),
+                        o.optBoolean("v", true)
                     )
                 )
             }
@@ -228,6 +232,7 @@ object Store {
         root.put("passHash", passHash)
         root.put("accountToken", accountToken)
         root.put("pendingSync", pendingSync)
+        root.put("callSeen", lastCallSeenTs)
         root.put("theme", themeId)
         root.put("ttl", secretTtlMs)
         root.put("viewLimit", viewLimit)
@@ -281,6 +286,7 @@ object Store {
                     .put("ts", c.ts)
                     .put("d", c.direction)
                     .put("dur", c.durSec)
+                    .put("v", c.video)
             )
         }
         root.put("callLogs", cls)
@@ -378,6 +384,21 @@ ttlMs: Long = 0L,
         return m
     }
 
+    fun missedByPhone(): Map<String, Int> {
+        val m = LinkedHashMap<String, Int>()
+        for (log in callLogs) {
+            if (log.direction == "missed" && log.ts > lastCallSeenTs) {
+                m[log.phone] = (m[log.phone] ?: 0) + 1
+            }
+        }
+        return m
+    }
+
+    fun markCallsSeen() {
+        lastCallSeenTs = System.currentTimeMillis()
+        save()
+    }
+
     fun ttlFor(contactId: String): Long = chatTtl[contactId] ?: 0L
 
     fun viewFor(contactId: String): Int = chatView[contactId] ?: 0
@@ -443,8 +464,8 @@ ttlMs: Long = 0L,
         return null
     }
 
-    fun addCallLog(phone: String, name: String, direction: String, ts: Long, durSec: Long) {
-        callLogs.add(0, CallLog(phone, name, ts, direction, durSec))
+    fun addCallLog(phone: String, name: String, direction: String, ts: Long, durSec: Long, video: Boolean = true) {
+        callLogs.add(0, CallLog(phone, name, ts, direction, durSec, video))
         save()
     }
 

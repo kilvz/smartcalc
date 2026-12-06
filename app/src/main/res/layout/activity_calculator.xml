@@ -3,47 +3,153 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@color/calc_bg"
-    android:padding="12dp"
     android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:padding="14dp"
     tools:context=".CalculatorActivity">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1.1"
-        android:orientation="vertical"
+        android:layout_weight="1.4"
         android:gravity="bottom|end"
-        android:paddingHorizontal="10dp"
-        android:paddingBottom="12dp">
+        android:orientation="vertical"
+        android:paddingHorizontal="8dp"
+        android:paddingBottom="10dp">
+
+        <TextView
+            android:id="@+id/btnUpdateCalc"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:background="@drawable/bg_search_pill"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="5dp"
+            android:text="⬆ Update"
+            android:textColor="#FFFFB340"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvNotifs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:gravity="end"
+            android:maxLines="6"
+            android:textColor="#FFFFB340"
+            android:textSize="13sp"
+            android:visibility="gone"
+            tools:text="P. R. = 1&#10;M. C. = 1" />
+
+        <TextView
+            android:id="@+id/tvTrivia"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:gravity="end"
+            android:maxLines="2"
+            android:textColor="@color/calc_text_muted"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:text="42 adalah jawaban atas pertanyaan tentang kehidupan, alam semesta, dan segalanya." />
 
         <TextView
             android:id="@+id/tvHistory"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:ellipsize="start"
             android:gravity="end"
             android:maxLines="1"
-            android:ellipsize="start"
             android:textColor="@color/calc_text_muted"
-            android:textSize="20sp"
+            android:textSize="19sp"
             tools:text="12 × 8" />
 
         <TextView
             android:id="@+id/tvDisplay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
+            android:autoSizeMinTextSize="28sp"
+            android:autoSizeMaxTextSize="54sp"
+            android:autoSizeStepGranularity="2sp"
+            android:autoSizeTextType="uniform"
+            android:ellipsize="start"
             android:gravity="end"
             android:maxLines="1"
-            android:ellipsize="start"
-            android:autoSizeTextType="uniform"
-            android:autoSizeMinTextSize="30sp"
-            android:autoSizeMaxTextSize="64sp"
-            android:autoSizeStepGranularity="2sp"
             android:text="0"
             android:textColor="@color/white"
-            android:textSize="64sp" />
+            android:textSize="58sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginBottom="4dp"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/btnMc" style="@style/CalcSmallKey" android:text="MC" />
+        <TextView android:id="@+id/btnMr" style="@style/CalcSmallKey" android:text="MR" />
+        <TextView android:id="@+id/btnMplus" style="@style/CalcSmallKey" android:text="M+" />
+        <TextView android:id="@+id/btnMminus" style="@style/CalcSmallKey" android:text="M−" />
+        <TextView
+            android:id="@+id/btnFx"
+            style="@style/CalcSmallKey"
+            android:fontFamily="sans-serif-medium-italic"
+            android:text="fx"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/sciPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="4dp"
+            android:orientation="horizontal">
+
+            <TextView android:id="@+id/btnSin" style="@style/CalcSmallKey" android:text="sin" />
+            <TextView android:id="@+id/btnCos" style="@style/CalcSmallKey" android:text="cos" />
+            <TextView android:id="@+id/btnTan" style="@style/CalcSmallKey" android:text="tan" />
+            <TextView android:id="@+id/btnLParen" style="@style/CalcSmallKey" android:text="(" />
+            <TextView android:id="@+id/btnRParen" style="@style/CalcSmallKey" android:text=")" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="4dp"
+            android:orientation="horizontal">
+
+            <TextView android:id="@+id/btnLn" style="@style/CalcSmallKey" android:text="ln" />
+            <TextView android:id="@+id/btnLog" style="@style/CalcSmallKey" android:text="log" />
+            <TextView android:id="@+id/btnSqrt" style="@style/CalcSmallKey" android:text="√" android:textSize="17sp" />
+            <TextView android:id="@+id/btnSquare" style="@style/CalcSmallKey" android:text="x²" />
+            <TextView android:id="@+id/btnPow" style="@style/CalcSmallKey" android:text="x^y" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="6dp"
+            android:orientation="horizontal">
+
+            <TextView android:id="@+id/btnPi" style="@style/CalcSmallKey" android:text="π" android:textSize="17sp" />
+            <TextView android:id="@+id/btnE" style="@style/CalcSmallKey" android:text="e" />
+            <TextView android:id="@+id/btnFact" style="@style/CalcSmallKey" android:text="!" />
+            <TextView android:id="@+id/btnCube" style="@style/CalcSmallKey" android:text="x³" />
+            <TextView android:id="@+id/btnAbs" style="@style/CalcSmallKey" android:text="abs" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -57,28 +163,29 @@
             style="@style/CalcKey"
             android:background="@drawable/bg_calc_key_light"
             android:text="AC"
-            android:textColor="@color/calc_key_light_text"
-            android:textSize="24sp" />
+            android:textColor="#FFFF453A"
+            android:textSize="23sp" />
 
         <TextView
             android:id="@+id/btnBack"
             style="@style/CalcKey"
             android:background="@drawable/bg_calc_key_light"
             android:text="⌫"
-            android:textColor="@color/calc_key_light_text" />
+            android:textColor="#FFE9EDEF" />
 
         <TextView
             android:id="@+id/btnPercent"
             style="@style/CalcKey"
             android:background="@drawable/bg_calc_key_light"
             android:text="%"
-            android:textColor="@color/calc_key_light_text" />
+            android:textColor="#FFE9EDEF" />
 
         <TextView
             android:id="@+id/btnDiv"
             style="@style/CalcKey"
-            android:background="@drawable/bg_calc_key_accent"
-            android:text="÷" />
+            android:background="@drawable/bg_calc_key_op"
+            android:text="÷"
+            android:textColor="#FFFF9F0A" />
     </LinearLayout>
 
     <LinearLayout
@@ -93,8 +200,9 @@
         <TextView
             android:id="@+id/btnMul"
             style="@style/CalcKey"
-            android:background="@drawable/bg_calc_key_accent"
-            android:text="×" />
+            android:background="@drawable/bg_calc_key_op"
+            android:text="×"
+            android:textColor="#FFFF9F0A" />
     </LinearLayout>
 
     <LinearLayout
@@ -109,8 +217,9 @@
         <TextView
             android:id="@+id/btnSub"
             style="@style/CalcKey"
-            android:background="@drawable/bg_calc_key_accent"
-            android:text="−" />
+            android:background="@drawable/bg_calc_key_op"
+            android:text="−"
+            android:textColor="#FFFF9F0A" />
     </LinearLayout>
 
     <LinearLayout
@@ -125,8 +234,9 @@
         <TextView
             android:id="@+id/btnAdd"
             style="@style/CalcKey"
-            android:background="@drawable/bg_calc_key_accent"
-            android:text="+" />
+            android:background="@drawable/bg_calc_key_op"
+            android:text="+"
+            android:textColor="#FFFF9F0A" />
     </LinearLayout>
 
     <LinearLayout
@@ -135,16 +245,15 @@
         android:layout_weight="1"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/btnSign"
-            style="@style/CalcKey"
-            android:text="±" />
+        <TextView android:id="@+id/btnSign" style="@style/CalcKey" android:text="±" />
         <TextView android:id="@+id/btn0" style="@style/CalcKey" android:text="0" />
         <TextView android:id="@+id/btnDot" style="@style/CalcKey" android:text="." />
         <TextView
             android:id="@+id/btnEq"
             style="@style/CalcKey"
-            android:background="@drawable/bg_calc_key_accent"
-            android:text="=" />
+            android:background="@drawable/bg_calc_key_eq"
+            android:text="="
+            android:textColor="@color/black"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

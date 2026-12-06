@@ -17,6 +17,7 @@ import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.net.UpdateManager
 import com.smarcalc.not.util.Dialogs
 import com.smarcalc.not.util.Fmt
+import com.smarcalc.not.util.Notifier
 import com.smarcalc.not.util.Nav
 import com.smarcalc.not.util.StickerStore
 import com.smarcalc.not.util.Ui
@@ -34,6 +35,7 @@ class ChatListActivity : BaseActivity() {
                 .putExtra(CallActivity.EXTRA_MODE, "outgoing")
                 .putExtra(CallActivity.EXTRA_PHONE, log.phone)
                 .putExtra(CallActivity.EXTRA_NAME, log.name.ifBlank { log.phone })
+                .putExtra(CallActivity.EXTRA_AUDIO_ONLY, !log.video)
         )
     }
     private var tab = 0
@@ -101,6 +103,7 @@ class ChatListActivity : BaseActivity() {
         b.fab.visibility = if (index == 0) View.VISIBLE else View.GONE
         b.tvPlaceholder.text = "Belum ada komunitas"
         refresh()
+        if (index == 3) Store.markCallsSeen()
         val icons = listOf(b.navChatsIcon, b.navUpdatesIcon, b.navCommunitiesIcon, b.navCallsIcon)
         val labels = listOf(b.navChatsLabel, b.navUpdatesLabel, b.navCommunitiesLabel, b.navCallsLabel)
         val on = 0xFF25D366.toInt()
@@ -224,6 +227,11 @@ class ChatListActivity : BaseActivity() {
                     replyText = m.optString("replyText"),
                     replyType = m.optString("replyType", "text")
                 )
+                Notifier.postCoded(
+                    this,
+                    "P. ${Fmt.initialsOf(contact.name)} = ${Store.unreadCount(contact.id)}",
+                    contact.id
+                )
                 refresh()
             }
             "message-deleted" -> {
@@ -236,11 +244,13 @@ class ChatListActivity : BaseActivity() {
                 val from = data.optString("from")
                 if (from.isBlank()) return
                 val contact = Store.contactByPhone(from) ?: Store.addContact(from, from)
+                Notifier.postCallCover(this, from)
                 startActivity(
                     Intent(this, CallActivity::class.java)
                         .putExtra(CallActivity.EXTRA_MODE, "incoming")
                         .putExtra(CallActivity.EXTRA_PHONE, from)
                         .putExtra(CallActivity.EXTRA_NAME, contact.name)
+                        .putExtra(CallActivity.EXTRA_AUDIO_ONLY, !data.optBoolean("video", true))
                         .putExtra(CallActivity.EXTRA_OFFER, data.optJSONObject("offer")?.toString() ?: "")
                 )
             }

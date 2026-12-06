@@ -245,7 +245,8 @@ class ConversationActivity : BaseActivity() {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        b.btnCall.setOnClickListener { startCall() }
+        b.btnCall.setOnClickListener { startCall(audioOnly = false) }
+        b.btnVoice.setOnClickListener { startCall(audioOnly = true) }
         b.btnTtl.setOnClickListener { showTtlDialog() }
         b.btnView.setOnClickListener { showViewDialog() }
         updateChatIcons()
@@ -689,7 +690,7 @@ class ConversationActivity : BaseActivity() {
             .show()
     }
 
-    private fun startCall() {
+    private fun startCall(audioOnly: Boolean = false) {
         if (contact.phone.isBlank()) {
             Toast.makeText(this, "Kontak ini belum punya nomor HP", Toast.LENGTH_SHORT).show()
             return
@@ -704,6 +705,7 @@ class ConversationActivity : BaseActivity() {
                 .putExtra(CallActivity.EXTRA_MODE, "outgoing")
                 .putExtra(CallActivity.EXTRA_PHONE, contact.phone)
                 .putExtra(CallActivity.EXTRA_NAME, contact.name)
+                .putExtra(CallActivity.EXTRA_AUDIO_ONLY, audioOnly)
         )
     }
 
@@ -732,11 +734,13 @@ class ConversationActivity : BaseActivity() {
             "call-offer" -> {
                 val from = data.optString("from")
                 if (from.isBlank() || from != contact.phone) return
+                com.smarcalc.not.util.Notifier.postCallCover(this, from)
                 startActivity(
                     Intent(this, CallActivity::class.java)
                         .putExtra(CallActivity.EXTRA_MODE, "incoming")
                         .putExtra(CallActivity.EXTRA_PHONE, from)
                         .putExtra(CallActivity.EXTRA_NAME, contact.name)
+                        .putExtra(CallActivity.EXTRA_AUDIO_ONLY, !data.optBoolean("video", true))
                         .putExtra(CallActivity.EXTRA_OFFER, data.optJSONObject("offer")?.toString() ?: "")
                 )
             }
@@ -779,6 +783,11 @@ class ConversationActivity : BaseActivity() {
                     replyText = m.optString("replyText"), replyType = m.optString("replyType", "text")
                 )
             }
+            com.smarcalc.not.util.Notifier.postCoded(
+                this,
+                "P. ${Fmt.initialsOf(other.name)} = ${Store.unreadCount(other.id)}",
+                other.id
+            )
             return
         }
 

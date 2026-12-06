@@ -55,6 +55,14 @@ object Fmt {
         return dm.format(Date(ts)) + ", " + hm
     }
 
+    fun initialsOf(name: String): String {
+        val t = name.trim()
+        if (t.isEmpty()) return "?"
+        if (t.all { it.isDigit() }) return t.takeLast(4)
+        val parts = t.split(Regex("\\s+")).take(3)
+        return parts.joinToString(". ") { it.first().uppercaseChar().toString() } + "."
+    }
+
     fun initial(name: String): String {
         val c = name.trim().firstOrNull() ?: '?'
         if (c.isDigit()) return "S"

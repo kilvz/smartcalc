@@ -11,8 +11,8 @@ android {
         applicationId = "com.smarcalc.not"
         minSdk = 24
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.7"
+        versionCode = 10
+        versionName = "2.8"
     }
 
     // APK per-ABI supaya unduhan lebih kecil (arm64 ~15 MB) + satu universal.
@@ -69,4 +69,6 @@ dependencies {
     }
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.github.webrtc-sdk:android:125.6422.07")
+    testImplementation("junit:junit:4.13.2")
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 }
