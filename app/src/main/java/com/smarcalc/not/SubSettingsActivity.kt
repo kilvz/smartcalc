@@ -16,6 +16,7 @@ import com.smarcalc.not.data.Store
 import com.smarcalc.not.data.Themes
 import com.smarcalc.not.databinding.ActivitySubSettingsBinding
 import com.smarcalc.not.net.ChatClient
+import com.smarcalc.not.net.UpdateManager
 import com.smarcalc.not.util.Crypto
 import com.smarcalc.not.util.Dialogs
 import com.smarcalc.not.util.Fmt
@@ -82,10 +83,11 @@ class SubSettingsActivity : BaseActivity() {
             "akun" -> "Akun"
             "privasi" -> "Privasi"
             "notif" -> "Notifikasi"
-            "tema" -> "Tema"
+            "tema" -> "Tampilan"
             "chat" -> "Chat"
+            "aksesibilitas" -> "Aksesibilitas"
             "lists" -> "Daftar"
-            "storage" -> "Penyimpanan"
+            "storage" -> "Penyimpanan dan data"
             else -> "Profil"
         }
         buildPage()
@@ -236,6 +238,7 @@ class SubSettingsActivity : BaseActivity() {
             "chat" -> buildChats()
             "lists" -> buildLists()
             "storage" -> buildStorage()
+            "aksesibilitas" -> buildAccessibility()
             else -> buildProfile()
         }
     }
@@ -376,6 +379,12 @@ class SubSettingsActivity : BaseActivity() {
                     toast("PIN diperbarui")
                 } else toast(obj?.optString("error") ?: "Gagal mengganti PIN di server")
             }
+        }
+
+        section("Kunci aplikasi")
+        row("Kunci sekarang", "Keluar ke kalkulator dan kunci chat") {
+            ChatClient.disconnect()
+            lockToCalculator()
         }
 
         section("Password pemulihan")
@@ -575,17 +584,6 @@ class SubSettingsActivity : BaseActivity() {
                 buildPage()
             }
         }
-        section("Ukuran font")
-        val sizes = listOf("Kecil", "Normal", "Besar")
-        for ((idx, label) in sizes.withIndex()) {
-            row(label, if (Store.fontSizeMode == idx) "Dipakai ✓" else "") {
-                Store.fontSizeMode = idx
-                Store.save()
-                toast("Ukuran font: $label")
-                buildPage()
-            }
-        }
-
         section("Wallpaper chat")
         row(
             "Pilih dari galeri",
@@ -612,6 +610,20 @@ class SubSettingsActivity : BaseActivity() {
                 buildPage()
             }
         }
+        section("Ukuran font")
+        val sizes = listOf("Kecil", "Normal", "Besar")
+        for ((idx, label) in sizes.withIndex()) {
+            row(label, if (Store.fontSizeMode == idx) "Dipakai ✓" else "") {
+                Store.fontSizeMode = idx
+                Store.save()
+                toast("Ukuran font: $label")
+                buildPage()
+            }
+        }
+
+    }
+
+    private fun buildAccessibility() {
         section("Aksesibilitas")
         switchRow("Kontras tinggi", "Teks lebih terang dan terbaca", Store.highContrast) { v ->
             Store.highContrast = v
@@ -931,7 +943,7 @@ class SubSettingsActivity : BaseActivity() {
         switchRow("Tetap diarsipkan", "Chat yang diarsipkan tetap tersembunyi", Store.keepArchived) { v ->
             Store.keepArchived = v; Store.save()
         }
-        row("Tema chat", Themes.byId(Store.themeId).label) {
+        row("Tampilan", Themes.byId(Store.themeId).label) {
             startActivity(intent(this, "tema"))
         }
         row("Daftar", "Filter chat kustom") {
@@ -960,5 +972,14 @@ class SubSettingsActivity : BaseActivity() {
                 .setNegativeButton("Batal", null)
                 .show()
         }
+        section("Versi aplikasi")
+        row(
+            "SmartCalc ${BuildConfig.VERSION_NAME}",
+            "Build ${BuildConfig.VERSION_CODE} · Android 7.0+"
+        )
+        actionButton("Periksa update") {
+            UpdateManager.check(this, manual = true)
+        }
+
     }
 }
