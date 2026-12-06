@@ -17,9 +17,9 @@ import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.net.UpdateManager
 import com.smarcalc.not.util.Dialogs
 import com.smarcalc.not.util.Fmt
+import com.smarcalc.not.util.MessageCodec
 import com.smarcalc.not.util.Notifier
 import com.smarcalc.not.util.Nav
-import com.smarcalc.not.util.StickerStore
 import com.smarcalc.not.util.Ui
 import org.json.JSONObject
 
@@ -27,8 +27,11 @@ class ChatListActivity : BaseActivity() {
 
     private lateinit var b: ActivityChatListBinding
     private val adapter = ConversationAdapter { openChat(it) }
-    private val statusAdapter = StatusAdapter()
-    private val callAdapter = CallAdapter { log ->
+    private val statusCardAdapter = StatusCardAdapter()
+    private val channelAdapter = ChannelAdapter()
+    private val favCallAdapter = FavCallAdapter()
+    private val callAdapter = CallAdapter { pair ->
+        val log = pair.first
         Nav.open(
             this,
             Intent(this, CallActivity::class.java)
@@ -39,7 +42,11 @@ class ChatListActivity : BaseActivity() {
         )
     }
     private var tab = 0
+    private var chipMode = 0
+    private var archivedOnly = false
     private var query = ""
+    private val selectedIds = mutableSetOf<String>()
+    private var selectionMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,28 +59,51 @@ class ChatListActivity : BaseActivity() {
         b.recycler.adapter = adapter
         b.recycler.addItemDecoration(SimpleDivider(this))
         b.updatesRecycler.layoutManager = LinearLayoutManager(this)
-        b.updatesRecycler.adapter = statusAdapter
+        b.updatesRecycler.adapter = channelAdapter
+        b.statusRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        b.statusRecycler.adapter = statusCardAdapter
+        b.favCallRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        b.favCallRecycler.adapter = favCallAdapter
         b.callsRecycler.layoutManager = LinearLayoutManager(this)
         b.callsRecycler.adapter = callAdapter
-        b.rowCallLink.setOnClickListener {
-            Toast.makeText(this, "Link panggilan segera hadir", Toast.LENGTH_SHORT).show()
-        }
-        b.avatarHeader.text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
+        b.avatarYou.text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
 
         b.fab.setOnClickListener { Nav.open(this, Intent(this, NewChatActivity::class.java)) }
-        b.avatarHeader.setOnClickListener { Nav.open(this, Intent(this, SettingsActivity::class.java)) }
-        b.btnSearch.setOnClickListener { Nav.open(this, Intent(this, SearchActivity::class.java)) }
-        b.btnCamera.setOnClickListener {
-            Toast.makeText(this, "Kamera cepat segera hadir", Toast.LENGTH_SHORT).show()
+        b.searchBar.setOnClickListener { Nav.open(this, Intent(this, SearchActivity::class.java)) }
+        b.btnMoreMenu.setOnClickListener { v -> showTabMenu(v) }
+        b.btnSelBack.setOnClickListener { exitSelection() }
+        b.btnSelPin.setOnClickListener { selectionPin() }
+        b.btnSelDelete.setOnClickListener { selectionDelete() }
+        b.btnSelMute.setOnClickListener { selectionMute() }
+        b.btnSelArchive.setOnClickListener { selectionArchive() }
+        b.btnSelMore.setOnClickListener { v -> selectionMore(v) }
+        b.chipAll.setOnClickListener { selectChip(0) }
+        b.chipUnread.setOnClickListener { selectChip(1) }
+        b.chipFav.setOnClickListener { selectChip(2) }
+        b.chipGroups.setOnClickListener { selectChip(3) }
+        b.chipComm.setOnClickListener { selectTab(2) }
+        b.rowArchived.setOnClickListener {
+            archivedOnly = !archivedOnly
+            refresh()
         }
-        b.statusRow.setOnClickListener {
-            Toast.makeText(this, "Status segera hadir", Toast.LENGTH_SHORT).show()
+        b.fabStatusCam.setOnClickListener {
+            Nav.open(this, Intent(this, StatusComposerActivity::class.java).putExtra(StatusComposerActivity.EXTRA_MODE, "camera"))
         }
+        b.fabStatusEdit.setOnClickListener {
+            Nav.open(this, Intent(this, StatusComposerActivity::class.java).putExtra(StatusComposerActivity.EXTRA_MODE, "text"))
+        }
+        b.fabCall.setOnClickListener { Nav.open(this, Intent(this, NewChatActivity::class.java)) }
+        b.actionCall.setOnClickListener { Nav.open(this, Intent(this, NewChatActivity::class.java)) }
+        b.actionSchedule.setOnClickListener {
+            Nav.open(this, Intent(this, EventComposerActivity::class.java))
+        }
+        b.actionKeypad.setOnClickListener { showKeypadDialog() }
 
         b.navChats.setOnClickListener { selectTab(0) }
         b.navUpdates.setOnClickListener { selectTab(1) }
         b.navCommunities.setOnClickListener { selectTab(2) }
         b.navCalls.setOnClickListener { selectTab(3) }
+        b.navYou.setOnClickListener { Nav.open(this, Intent(this, SettingsActivity::class.java)) }
         selectTab(0)
     }
 
@@ -81,10 +111,11 @@ class ChatListActivity : BaseActivity() {
         super.onResume()
         Store.purgeExpired()
         Ui.applyChat(this, b.root)
-        b.avatarHeader.text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
+        b.avatarYou.text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
         refresh()
         ChatClient.listener = ::onEvent
         ChatClient.connect(Store.serverUrl, Store.phone, Store.userName)
+        ChatClient.fetchStatuses()
         syncAccount()
         UpdateManager.autoCheck(this)
     }
@@ -94,38 +125,388 @@ class ChatListActivity : BaseActivity() {
         ChatClient.listener = null
     }
 
+    override fun onBackPressed() {
+        if (selectionMode) {
+            exitSelection()
+            return
+        }
+        super.onBackPressed()
+    }
+
+    // ---------- Menu ⋮ per tab ----------
+
+    private fun showTabMenu(anchor: View) {
+        val popup = android.widget.PopupMenu(androidx.appcompat.view.ContextThemeWrapper(this, R.style.Theme_SmartCalc_PopupDark), anchor)
+        when (tab) {
+            1 -> {
+                popup.menu.add(0, 11, 0, "Privasi status")
+                popup.menu.add(0, 12, 1, "Pengaturan")
+                popup.menu.add(0, 13, 2, "Periksa update")
+                popup.menu.add(0, 14, 3, "Kunci sekarang")
+            }
+            3 -> {
+                popup.menu.add(0, 21, 0, "Hapus log panggilan")
+                popup.menu.add(0, 22, 1, "Pengaturan")
+                popup.menu.add(0, 23, 2, "Periksa update")
+                popup.menu.add(0, 24, 3, "Kunci sekarang")
+            }
+            2 -> {
+                popup.menu.add(0, 31, 0, "Pengaturan")
+                popup.menu.add(0, 32, 1, "Periksa update")
+                popup.menu.add(0, 33, 2, "Kunci sekarang")
+            }
+            else -> {
+                popup.menu.add(0, 41, 0, "Grup baru")
+                popup.menu.add(0, 42, 1, "Pengaturan")
+                popup.menu.add(0, 43, 2, "Periksa update")
+                popup.menu.add(0, 44, 3, "Kunci sekarang")
+            }
+        }
+        popup.setOnMenuItemClickListener {
+            when (it.itemId) {
+                11 -> Nav.open(this, SubSettingsActivity.intent(this, "privasi"))
+                12, 22, 31, 42 -> Nav.open(this, Intent(this, SettingsActivity::class.java))
+                13, 23, 32, 43 -> UpdateManager.check(this, manual = true)
+                14, 24, 33, 44 -> finish()
+                21 -> confirmClearCallLogs()
+                41 -> Toast.makeText(this, "Grup belum tersedia di versi ini", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun confirmClearCallLogs() {
+        Dialogs.builder(this)
+            .setTitle("Hapus log panggilan")
+            .setMessage("Semua riwayat panggilan dihapus dari perangkat ini.")
+            .setPositiveButton("Hapus") { _, _ ->
+                Store.clearCallLogs()
+                refresh()
+                Toast.makeText(this, "Log panggilan dihapus", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showKeypadDialog() {
+        val input = android.widget.EditText(this).apply {
+            hint = "Nomor HP (mis. 628123…)"
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+        }
+        Dialogs.builder(this)
+            .setTitle("Keypad panggilan")
+            .setView(input)
+            .setPositiveButton("Panggilan suara") { _, _ ->
+                dial(input.text.toString(), audioOnly = true)
+            }
+            .setNeutralButton("Panggilan video") { _, _ ->
+                dial(input.text.toString(), audioOnly = false)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun dial(raw: String, audioOnly: Boolean) {
+        var p = raw.filter { it.isDigit() || it == '+' }
+        if (p.startsWith("+")) p = p.substring(1)
+        if (p.startsWith("0")) p = "62" + p.substring(1)
+        if (p.isBlank()) {
+            Toast.makeText(this, "Isi nomor dulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val contact = Store.contactByPhone(p)
+        Nav.open(
+            this,
+            Intent(this, CallActivity::class.java)
+                .putExtra(CallActivity.EXTRA_MODE, "outgoing")
+                .putExtra(CallActivity.EXTRA_PHONE, p)
+                .putExtra(CallActivity.EXTRA_NAME, contact?.name?.ifBlank { p } ?: p)
+                .putExtra(CallActivity.EXTRA_AUDIO_ONLY, audioOnly)
+        )
+    }
+
+    // ---------- Mode seleksi chat ----------
+
+    private fun enterSelection(c: Contact) {
+        selectionMode = true
+        selectedIds.clear()
+        selectedIds.add(c.id)
+        updateSelectionHeader()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun toggleSelection(c: Contact) {
+        if (!selectedIds.add(c.id)) selectedIds.remove(c.id)
+        if (selectedIds.isEmpty()) {
+            exitSelection()
+            return
+        }
+        updateSelectionHeader()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun exitSelection() {
+        selectionMode = false
+        selectedIds.clear()
+        updateSelectionHeader()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun updateSelectionHeader() {
+        b.rowNormal.visibility = if (selectionMode) View.GONE else View.VISIBLE
+        b.rowSelection.visibility = if (selectionMode) View.VISIBLE else View.GONE
+        b.tvSelCount.text = selectedIds.size.toString()
+        val sel = selectedIds.toList()
+        val allPinned = sel.isNotEmpty() && sel.all { Store.isPinned(it) }
+        b.btnSelPin.setImageResource(if (allPinned) R.drawable.ic_pin_off else R.drawable.ic_pin)
+        val allMuted = sel.isNotEmpty() && sel.all { Store.isMuted(it) }
+        b.btnSelMute.setImageResource(if (allMuted) R.drawable.ic_bell else R.drawable.ic_bell_off)
+        val allArchived = sel.isNotEmpty() && sel.all { Store.isArchived(it) }
+        b.btnSelArchive.setImageResource(if (allArchived) R.drawable.ic_archive else R.drawable.ic_archive)
+        b.btnSelArchive.alpha = if (allArchived) 0.5f else 1f
+    }
+
+    private fun selectionPin() {
+        if (selectedIds.isEmpty()) return
+        val target = !selectedIds.all { Store.isPinned(it) }
+        for (id in selectedIds) Store.setPinned(id, target)
+        Toast.makeText(this, if (target) "Chat disematkan" else "Sematan dilepas", Toast.LENGTH_SHORT).show()
+        updateSelectionHeader()
+        refresh()
+    }
+
+    private fun selectionMute() {
+        if (selectedIds.isEmpty()) return
+        val target = !selectedIds.all { Store.isMuted(it) }
+        for (id in selectedIds) Store.setMuted(id, target)
+        Toast.makeText(this, if (target) "Notifikasi dibisukan" else "Notifikasi dinyalakan", Toast.LENGTH_SHORT).show()
+        updateSelectionHeader()
+    }
+
+    private fun selectionArchive() {
+        if (selectedIds.isEmpty()) return
+        val target = !selectedIds.all { Store.isArchived(it) }
+        for (id in selectedIds) Store.setArchived(id, target)
+        Toast.makeText(this, if (target) "Chat diarsipkan" else "Chat dikeluarkan dari arsip", Toast.LENGTH_SHORT).show()
+        exitSelection()
+        refresh()
+    }
+
+    private fun selectionDelete() {
+        if (selectedIds.isEmpty()) return
+        val n = selectedIds.size
+        Dialogs.builder(this)
+            .setTitle("Hapus chat")
+            .setMessage("$n chat dan pesannya dihapus dari perangkat ini.")
+            .setPositiveButton("Hapus") { _, _ ->
+                for (id in selectedIds.toList()) Store.deleteConversation(id)
+                exitSelection()
+                refresh()
+                Toast.makeText(this, "Chat dihapus", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun selectionMore(anchor: View) {
+        if (selectedIds.isEmpty()) return
+        val popup = android.widget.PopupMenu(androidx.appcompat.view.ContextThemeWrapper(this, R.style.Theme_SmartCalc_PopupDark), anchor)
+        popup.menu.add(0, 51, 0, "Tambahkan ke favorit")
+        popup.menu.add(0, 52, 1, "Tandai belum dibaca")
+        popup.menu.add(0, 53, 2, "Tambahkan ke Daftar khusus")
+        popup.menu.add(0, 54, 3, if (selectedIds.any { Store.isBlocked(it) }) "Buka blokir" else "Blokir kontak")
+        popup.setOnMenuItemClickListener {
+            when (it.itemId) {
+                51 -> {
+                    for (id in selectedIds) Store.setFavorite(id, true)
+                    Toast.makeText(this, "Ditambahkan ke favorit", Toast.LENGTH_SHORT).show()
+                    exitSelection(); refresh()
+                }
+                52 -> {
+                    for (id in selectedIds) Store.setUnread(id, 1)
+                    Toast.makeText(this, "Ditandai belum dibaca", Toast.LENGTH_SHORT).show()
+                    exitSelection(); refresh()
+                }
+                53 -> askListForSelection()
+                54 -> {
+                    val target = !selectedIds.any { Store.isBlocked(it) }
+                    for (id in selectedIds) Store.setBlocked(id, target)
+                    Toast.makeText(this, if (target) "Kontak diblokir" else "Blokir dibuka", Toast.LENGTH_SHORT).show()
+                    exitSelection(); refresh()
+                }
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun askListForSelection() {
+        val lists = Store.customLists()
+        val items = mutableListOf<String>()
+        items.addAll(lists.map { it.name })
+        items.add("Daftar baru…")
+        Dialogs.builder(this)
+            .setTitle("Tambahkan ke Daftar")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which < lists.size) {
+                    var added = 0
+                    for (id in selectedIds) if (Store.addToCustomList(lists[which].id, id)) added++
+                    Toast.makeText(this, "$added chat ditambahkan ke ${lists[which].name}", Toast.LENGTH_SHORT).show()
+                } else {
+                    val input = android.widget.EditText(this).apply { hint = "Nama daftar (mis. Keluarga)" }
+                    Dialogs.builder(this)
+                        .setTitle("Daftar baru")
+                        .setView(input)
+                        .setPositiveButton("Buat") { _, _ ->
+                            val name = input.text.toString().trim()
+                            if (name.isEmpty()) {
+                                Toast.makeText(this, "Nama daftar kosong", Toast.LENGTH_SHORT).show()
+                                return@setPositiveButton
+                            }
+                            Store.addCustomList(name, selectedIds.toList())
+                            Toast.makeText(this, "Daftar $name dibuat", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
+                exitSelection(); refresh()
+            }
+            .show()
+    }
+
     private fun selectTab(index: Int) {
         tab = index
+        b.tvTitle.text = when (index) {
+            1 -> "Pembaruan"
+            2 -> "Komunitas"
+            3 -> "Panggilan"
+            else -> getString(R.string.chat_title)
+        }
         b.chatsPage.visibility = if (index == 0) View.VISIBLE else View.GONE
         b.updatesPage.visibility = if (index == 1) View.VISIBLE else View.GONE
         b.callsPage.visibility = if (index == 3) View.VISIBLE else View.GONE
         b.tvPlaceholder.visibility = if (index == 2) View.VISIBLE else View.GONE
         b.fab.visibility = if (index == 0) View.VISIBLE else View.GONE
+        b.fabStatusCam.visibility = if (index == 1) View.VISIBLE else View.GONE
+        b.fabStatusEdit.visibility = if (index == 1) View.VISIBLE else View.GONE
+        b.fabCall.visibility = if (index == 3) View.VISIBLE else View.GONE
         b.tvPlaceholder.text = "Belum ada komunitas"
-        refresh()
+        val showSearchChrome = index == 0
+        b.searchBar.visibility = if (showSearchChrome) View.VISIBLE else View.GONE
+        b.chipsRow.visibility = if (showSearchChrome) View.VISIBLE else View.GONE
+        b.rowArchived.visibility = if (showSearchChrome) View.VISIBLE else View.GONE
         if (index == 3) Store.markCallsSeen()
+        val containers = listOf(b.navChats, b.navUpdates, b.navCommunities, b.navCalls)
         val icons = listOf(b.navChatsIcon, b.navUpdatesIcon, b.navCommunitiesIcon, b.navCallsIcon)
         val labels = listOf(b.navChatsLabel, b.navUpdatesLabel, b.navCommunitiesLabel, b.navCallsLabel)
-        val on = 0xFF25D366.toInt()
-        val off = 0xFF8696A0.toInt()
         icons.forEachIndexed { i, icon ->
-            val c = if (i == index) on else off
+            val active = i == index
+            containers[i].background = if (active) {
+                android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 20f * resources.displayMetrics.density
+                    setColor(0xFF0E3B2E.toInt())
+                }
+            } else null
+            val c = if (active) 0xFFFFFFFF.toInt() else 0xFF8696A0.toInt()
             icon.setColorFilter(c)
             labels[i].setTextColor(c)
         }
+        refresh()
+    }
+
+    private fun selectChip(whichMode: Int) {
+        chipMode = whichMode
+        archivedOnly = false
+        val chips = listOf(b.chipAll, b.chipUnread, b.chipFav, b.chipGroups, b.chipComm)
+        chips.forEachIndexed { i, chip ->
+            val selected = i == whichMode
+            chip.setBackgroundResource(if (selected) R.drawable.bg_chip_selected else R.drawable.bg_chip)
+            chip.setTextColor(if (selected) 0xFF07221A.toInt() else 0xFFCFCFCF.toInt())
+        }
+        refresh()
     }
 
     private fun refresh() {
         val all = Store.sortedContacts()
-        val items = if (query.isBlank()) all else all.filter {
-            it.name.contains(query, true) || it.phone.contains(query)
+        val unreadTotal = all.filter { !Store.isArchived(it.id) }.sumOf { Store.unreadCount(it.id) }
+        if (unreadTotal > 0) {
+            b.navBadge.visibility = View.VISIBLE
+            b.navBadge.text = if (unreadTotal > 9) "9+" else unreadTotal.toString()
+        } else {
+            b.navBadge.visibility = View.GONE
+        }
+        b.chipUnread.text = if (unreadTotal > 0) "Belum dibaca •$unreadTotal" else "Belum dibaca"
+        val archived = Store.allContacts().filter { Store.isArchived(it.id) }
+        b.tvArchivedCount.text = archived.size.toString()
+        b.rowArchived.visibility = if (tab == 0) View.VISIBLE else View.GONE
+
+        val base = if (archivedOnly) archived else all.filter { !Store.isArchived(it.id) }
+        val items = when {
+            archivedOnly -> base
+            chipMode == 1 -> base.filter { Store.unreadCount(it.id) > 0 }
+            chipMode == 2 -> base.filter { Store.isFavorite(it.id) }
+            chipMode == 3 -> emptyList()
+            else -> base
         }
         adapter.submit(items)
         b.tvEmpty.visibility = if (items.isEmpty() && tab == 0) View.VISIBLE else View.GONE
-        statusAdapter.submit(all)
-        val logs = Store.callLogs()
-        callAdapter.submit(logs)
-        b.tvNoCalls.visibility = if (logs.isEmpty()) View.VISIBLE else View.GONE
+        b.tvEmpty.text = when {
+            archivedOnly -> "Tidak ada chat diarsipkan"
+            chipMode == 1 -> "Tidak ada pesan belum dibaca"
+            chipMode == 2 -> "Belum ada favorit. Tekan lama chat untuk memfavoritkan."
+            chipMode == 3 -> "Belum ada grup"
+            else -> getString(R.string.empty_chats)
+        }
+
+        statusCardAdapter.submit(all.filter { Store.statusesFor(it.phone).isNotEmpty() })
+        channelAdapter.submit(all)
+
+        val grouped = mutableListOf<Pair<CallLog, Int>>()
+        for (log in Store.callLogs()) {
+            val last = grouped.lastOrNull()
+            if (last != null && last.first.phone == log.phone &&
+                last.first.direction == log.direction && last.first.video == log.video
+            ) {
+                grouped[grouped.size - 1] = last.first to (last.second + 1)
+            } else {
+                grouped.add(log to 1)
+            }
+        }
+        callAdapter.submit(grouped)
+        b.tvNoCalls.visibility = if (grouped.isEmpty()) View.VISIBLE else View.GONE
+
+        val favPhones = LinkedHashSet<String>()
+        for (log in Store.callLogs()) favPhones.add(log.phone)
+        val favItems = mutableListOf<Contact>()
+        for (p in favPhones) {
+            Store.contactByPhone(p)?.let { favItems.add(it) }
+            if (favItems.size >= 4) break
+        }
+        if (favItems.isEmpty()) {
+            favItems.addAll(all.take(3))
+        }
+        favCallAdapter.submit(favItems.distinctBy { it.id }.take(4))
+    }
+
+    private fun showRowMenu(c: Contact) {
+        val items = arrayOf(
+            if (Store.isPinned(c.id)) "Lepaskan sematan" else "Sematkan",
+            if (Store.isFavorite(c.id)) "Hapus dari favorit" else "Tambahkan ke favorit",
+            if (Store.isArchived(c.id)) "Keluarkan dari arsip" else "Arsipkan"
+        )
+        Dialogs.builder(this)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> Store.togglePin(c.id)
+                    1 -> Store.toggleFavorite(c.id)
+                    else -> Store.toggleArchive(c.id)
+                }
+                refresh()
+            }
+            .show()
     }
 
     private fun openChat(c: Contact) {
@@ -159,10 +540,8 @@ class ChatListActivity : BaseActivity() {
                         if (id.isBlank() || Store.messageExists(id)) continue
                         val fromMe = m.optString("from") == Store.phone
                         val type = m.optString("type", "text")
-                        var path = ""
-                        if (type == "sticker") {
-                            path = StickerStore.saveBase64(this, m.optString("data"))?.absolutePath ?: continue
-                        }
+                        val path = MessageCodec.decodeIncoming(this, type, m.optString("data"))
+                        if ((type == "sticker" || type == "image" || type == "doc" || type == "audio") && path.isBlank()) continue
                         Store.addMessage(
                             contact.id,
                             if (type == "sticker") "" else m.optString("text"),
@@ -204,18 +583,17 @@ class ChatListActivity : BaseActivity() {
                 }
                 if (from.isBlank()) return
                 val contact = Store.contactByPhone(from) ?: Store.addContact(from, from)
-                val sticker = m.optString("type") == "sticker"
-                var path = ""
-                if (sticker) {
-                    path = StickerStore.saveBase64(this, m.optString("data"))?.absolutePath ?: return
-                }
+                val mtype = m.optString("type", "text")
+                val path = MessageCodec.decodeIncoming(this, mtype, m.optString("data"))
+                if ((mtype == "sticker" || mtype == "image" || mtype == "doc" || mtype == "audio") && path.isBlank()) return
+                val blocked = Store.isBlockedFor(contact.id)
                 Store.addMessage(
                     contact.id,
-                    if (sticker) "" else m.optString("text"),
+                    if (mtype == "sticker") "" else m.optString("text"),
                     fromMe = false,
                     ts = m.optLong("ts", System.currentTimeMillis()),
-                    markUnread = true,
-                    type = if (sticker) "sticker" else "text",
+                    markUnread = !blocked,
+                    type = mtype,
                     mediaPath = path,
                     ttlMs = m.optLong("ttl"),
                     viewLimit = m.optInt("viewLimit"),
@@ -227,12 +605,27 @@ class ChatListActivity : BaseActivity() {
                     replyText = m.optString("replyText"),
                     replyType = m.optString("replyType", "text")
                 )
-                Notifier.postCoded(
-                    this,
-                    "P. ${Fmt.initialsOf(contact.name)} = ${Store.unreadCount(contact.id)}",
-                    contact.id
-                )
+                if (!blocked) {
+                    Notifier.postCoded(
+                        this,
+                        "P. ${Fmt.initialsOf(contact.name)} = ${Store.unreadCount(contact.id)}",
+                        contact.id
+                    )
+                }
                 refresh()
+            }
+            "connect" -> ChatClient.fetchStatuses()
+            "poll-updated" -> {
+                Store.updateMessageData(data.optString("id"), data.optString("data"))
+            }
+            "status-updated" -> handleStatusUpdated(data)
+            "status-list" -> handleStatusList(data)
+            "status-deleted" -> {
+                val from = data.optString("from")
+                if (from.isNotBlank()) {
+                    Store.removeOtherStatus(from, data.optString("id"))
+                    refresh()
+                }
             }
             "message-deleted" -> {
                 if (Store.deleteMessage(data.optString("id"))) refresh()
@@ -257,7 +650,169 @@ class ChatListActivity : BaseActivity() {
         }
     }
 
-    private inner class StatusAdapter : RecyclerView.Adapter<StatusAdapter.VH>() {
+    private fun decodeStatusItem(from: String, o: JSONObject): com.smarcalc.not.data.StatusItem? {
+        val type = o.optString("type", "text")
+        val data = o.optString("data")
+        var path = ""
+        if ((type == "image" || type == "voice" || type == "audio" || type == "video") && data.isNotBlank()) {
+            try {
+                val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
+                val ext = when (type) {
+                    "image" -> "jpg"
+                    "voice" -> "m4a"
+                    "video" -> "mp4"
+                    else -> MessageCodec.guessExt(bytes, "mp3")
+                }
+                val f = java.io.File(MessageCodec.statusDir(this), "st_${o.optString("id").take(8)}.$ext")
+                f.writeBytes(bytes)
+                path = f.absolutePath
+            } catch (_: Exception) {
+                path = ""
+            }
+        }
+        var audioPath = ""
+        val audioData = o.optString("audioData")
+        if (audioData.isNotBlank()) {
+            try {
+                val bytes = android.util.Base64.decode(audioData, android.util.Base64.DEFAULT)
+                val f = java.io.File(MessageCodec.statusDir(this), "st_${o.optString("id").take(8)}_audio.m4a")
+                f.writeBytes(bytes)
+                audioPath = f.absolutePath
+            } catch (_: Exception) {}
+        }
+        val excArr = o.optJSONArray("excluded") ?: org.json.JSONArray()
+        val excluded = mutableListOf<String>()
+        for (i in 0 until excArr.length()) excluded.add(excArr.optString(i))
+        return com.smarcalc.not.data.StatusItem(
+            id = o.optString("id"),
+            type = type,
+            text = o.optString("text"),
+            path = path,
+            bgColor = o.optInt("bg", 0xFF375623.toInt()),
+            ts = o.optLong("ts", System.currentTimeMillis()),
+            fontStyle = o.optInt("font", 0),
+            overlayText = o.optString("overlay", ""),
+            audioPath = audioPath,
+            excluded = excluded,
+            startMs = o.optLong("startMs", 0L),
+            endMs = o.optLong("endMs", 0L)
+        )
+    }
+
+    private fun handleStatusUpdated(data: JSONObject) {
+        val from = data.optString("from")
+        val itemObj = data.optJSONObject("item") ?: return
+        if (from.isBlank() || from == Store.phone) return
+        val item = decodeStatusItem(from, itemObj) ?: return
+        Store.addOtherStatus(from, item)
+        refresh()
+    }
+
+    private fun handleStatusList(data: JSONObject) {
+        val statuses = data.optJSONObject("statuses") ?: return
+        val map = mutableMapOf<String, List<com.smarcalc.not.data.StatusItem>>()
+        val keys = statuses.keys()
+        while (keys.hasNext()) {
+            val phone = keys.next()
+            if (phone == Store.phone) continue
+            val arr = statuses.optJSONArray(phone) ?: continue
+            val list = mutableListOf<com.smarcalc.not.data.StatusItem>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                decodeStatusItem(phone, o)?.let { list.add(it) }
+            }
+            if (list.isNotEmpty()) map[phone] = list
+        }
+        Store.replaceOtherStatuses(map)
+        refresh()
+    }
+
+    private inner class StatusCardAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+
+        private var items: List<Contact> = emptyList()
+
+        fun submit(list: List<Contact>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        override fun getItemCount(): Int = items.size + 1
+
+        override fun getItemViewType(position: Int): Int = if (position == 0) 1 else 0
+
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            return if (viewType == 1) {
+                AddVH(layoutInflater.inflate(R.layout.item_status_add, parent, false))
+            } else {
+                CardVH(layoutInflater.inflate(R.layout.item_status_card, parent, false))
+            }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            if (holder is AddVH) {
+                holder.avatarAdd.text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
+                holder.itemView.setOnClickListener {
+                    if (Store.myStatuses().isNotEmpty()) {
+                        Nav.open(this@ChatListActivity, Intent(this@ChatListActivity, StatusViewerActivity::class.java)
+                            .putExtra(StatusViewerActivity.EXTRA_MINE, true)
+                            .putExtra(StatusViewerActivity.EXTRA_NAME, Store.userName.ifBlank { Store.phone }))
+                    } else {
+                        Nav.open(this@ChatListActivity, Intent(this@ChatListActivity, StatusComposerActivity::class.java))
+                    }
+                }
+                return
+            }
+            holder as CardVH
+            val c = items[position - 1]
+            val colors = intArrayOf(
+                0xFF7A4A21.toInt(), 0xFF375623.toInt(), 0xFF5B3A8E.toInt(),
+                0xFF8E3A3A.toInt(), 0xFF215E6B.toInt(), 0xFF6B215E.toInt()
+            )
+            val bg = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 16f * holder.itemView.resources.displayMetrics.density
+                setColor(colors[kotlin.math.abs(c.name.hashCode()) % colors.size])
+            }
+            holder.card.background = bg
+            holder.avatar.text = Fmt.initial(c.name)
+            holder.name.text = c.name
+            holder.itemView.setOnClickListener {
+                val first = Store.statusesFor(c.phone).firstOrNull()
+                if (first == null) {
+                    Toast.makeText(this@ChatListActivity, "Belum ada status dari ${c.name}", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                Nav.open(this@ChatListActivity, Intent(this@ChatListActivity, StatusViewerActivity::class.java)
+                    .putExtra(StatusViewerActivity.EXTRA_MINE, false)
+                    .putExtra(StatusViewerActivity.EXTRA_NAME, c.name)
+                    .putExtra(StatusViewerActivity.EXTRA_PHONE, c.phone)
+                    .putExtra(StatusViewerActivity.EXTRA_CONTACT_ID, c.id)
+                    .putExtra(StatusViewerActivity.EXTRA_ID, first.id)
+                    .putExtra(StatusViewerActivity.EXTRA_TYPE, first.type)
+                    .putExtra(StatusViewerActivity.EXTRA_TEXT, first.text)
+                    .putExtra(StatusViewerActivity.EXTRA_PATH, first.path)
+                    .putExtra(StatusViewerActivity.EXTRA_BG, first.bgColor)
+                    .putExtra(StatusViewerActivity.EXTRA_TS, first.ts)
+                    .putExtra(StatusViewerActivity.EXTRA_FONT, first.fontStyle)
+                    .putExtra(StatusViewerActivity.EXTRA_OVERLAY, first.overlayText)
+                    .putExtra(StatusViewerActivity.EXTRA_AUDIO_PATH, first.audioPath)
+                    .putExtra(StatusViewerActivity.EXTRA_START, first.startMs)
+                    .putExtra(StatusViewerActivity.EXTRA_END, first.endMs))
+            }
+        }
+
+        inner class CardVH(v: View) : RecyclerView.ViewHolder(v) {
+            val card: View = v.findViewById(R.id.cardRoot)
+            val avatar: TextView = v.findViewById(R.id.avatar)
+            val name: TextView = v.findViewById(R.id.tvName)
+        }
+
+        inner class AddVH(v: View) : RecyclerView.ViewHolder(v) {
+            val avatarAdd: TextView = v.findViewById(R.id.avatarAdd)
+        }
+    }
+
+    private inner class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.VH>() {
 
         private var items: List<Contact> = emptyList()
 
@@ -267,7 +822,48 @@ class ChatListActivity : BaseActivity() {
         }
 
         override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH =
-            VH(layoutInflater.inflate(R.layout.item_status, parent, false))
+            VH(layoutInflater.inflate(R.layout.item_channel, parent, false))
+
+        override fun getItemCount(): Int = items.size
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val c = items[position]
+            val last = Store.lastMessage(c.id)
+            holder.avatar.text = Fmt.initial(c.name)
+            holder.name.text = c.name
+            holder.sub.text = when {
+                last == null -> c.phone.ifBlank { "Akun resmi" }
+                last.fromMe -> "Anda: " + MessageCodec.previewLabel(last.type, last.text)
+                else -> MessageCodec.previewLabel(last.type, last.text)
+            }
+            holder.time.text = last?.let { Fmt.time(it.ts) } ?: ""
+            val unread = Store.unreadCount(c.id)
+            holder.time.setTextColor(if (unread > 0) 0xFF25D366.toInt() else 0xFF8696A0.toInt())
+            holder.unread.visibility = if (unread > 0) View.VISIBLE else View.GONE
+            holder.unread.text = if (unread > 99) "99+" else unread.toString()
+            holder.itemView.setOnClickListener { openChat(c) }
+        }
+
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val avatar: TextView = v.findViewById(R.id.avatar)
+            val name: TextView = v.findViewById(R.id.tvName)
+            val sub: TextView = v.findViewById(R.id.tvSub)
+            val time: TextView = v.findViewById(R.id.tvTime)
+            val unread: TextView = v.findViewById(R.id.tvUnread)
+        }
+    }
+
+    private inner class FavCallAdapter : RecyclerView.Adapter<FavCallAdapter.VH>() {
+
+        private var items: List<Contact> = emptyList()
+
+        fun submit(list: List<Contact>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): VH =
+            VH(layoutInflater.inflate(R.layout.item_fav_call, parent, false))
 
         override fun getItemCount(): Int = items.size
 
@@ -275,27 +871,35 @@ class ChatListActivity : BaseActivity() {
             val c = items[position]
             holder.avatar.text = Fmt.initial(c.name)
             holder.name.text = c.name
-            val last = Store.lastMessage(c.id)
-            holder.sub.text = last?.let { Fmt.time(it.ts) } ?: "Baru saja"
             holder.itemView.setOnClickListener {
-                Toast.makeText(this@ChatListActivity, "Status segera hadir", Toast.LENGTH_SHORT).show()
+                if (c.phone.isBlank()) {
+                    Toast.makeText(this@ChatListActivity, "Kontak ini belum punya nomor HP", Toast.LENGTH_SHORT).show()
+                } else {
+                    Nav.open(
+                        this@ChatListActivity,
+                        Intent(this@ChatListActivity, CallActivity::class.java)
+                            .putExtra(CallActivity.EXTRA_MODE, "outgoing")
+                            .putExtra(CallActivity.EXTRA_PHONE, c.phone)
+                            .putExtra(CallActivity.EXTRA_NAME, c.name)
+                            .putExtra(CallActivity.EXTRA_AUDIO_ONLY, true)
+                    )
+                }
             }
         }
 
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
             val avatar: TextView = v.findViewById(R.id.avatar)
             val name: TextView = v.findViewById(R.id.tvName)
-            val sub: TextView = v.findViewById(R.id.tvSub)
         }
     }
 
     private inner class CallAdapter(
-        private val onClick: (CallLog) -> Unit
+        private val onClick: (Pair<CallLog, Int>) -> Unit
     ) : RecyclerView.Adapter<CallAdapter.VH>() {
 
-        private var items: List<CallLog> = emptyList()
+        private var items: List<Pair<CallLog, Int>> = emptyList()
 
-        fun submit(list: List<CallLog>) {
+        fun submit(list: List<Pair<CallLog, Int>>) {
             items = list
             notifyDataSetChanged()
         }
@@ -306,22 +910,19 @@ class ChatListActivity : BaseActivity() {
         override fun getItemCount(): Int = items.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val log = items[position]
+            val (log, count) = items[position]
             val missed = log.direction == "missed"
             holder.avatar.text = Fmt.initial(log.name.ifBlank { log.phone })
-            holder.name.text = log.name.ifBlank { log.phone }
+            val baseName = log.name.ifBlank { log.phone }
+            holder.name.text = if (count > 1) "$baseName ($count)" else baseName
             holder.name.setTextColor(if (missed) 0xFFE53935.toInt() else 0xFFE9EDEF.toInt())
             holder.arrow.text = if (log.direction == "out") "↗" else "↙"
             holder.arrow.setTextColor(if (missed) 0xFFE53935.toInt() else 0xFF25D366.toInt())
-            val dur = if (log.durSec > 0) {
-                " · " + (log.durSec / 60) + ":" + String.format("%02d", log.durSec % 60)
-            } else {
-                ""
-            }
-            holder.sub.text = Fmt.callTime(log.ts) + dur
+            holder.sub.text = Fmt.recentTime(log.ts)
             holder.sub.setTextColor(if (missed) 0xFFE53935.toInt() else 0xFF8696A0.toInt())
-            holder.video.setColorFilter(0xFF25D366.toInt())
-            holder.itemView.setOnClickListener { onClick(log) }
+            holder.video.setImageResource(if (log.video) R.drawable.ic_videocam else R.drawable.ic_call)
+            holder.video.setColorFilter(0xFFFFFFFF.toInt())
+            holder.itemView.setOnClickListener { onClick(items[position]) }
         }
 
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -369,7 +970,9 @@ class ChatListActivity : BaseActivity() {
             val t = Store.theme
             val c = items[position]
             val last = Store.lastMessage(c.id)
-            holder.root.setBackgroundColor(t.chatBg)
+            val isSelected = selectionMode && selectedIds.contains(c.id)
+            holder.check.visibility = if (isSelected) View.VISIBLE else View.GONE
+            holder.root.setBackgroundColor(if (isSelected) 0xFF0E3B2E.toInt() else t.chatBg)
             holder.avatar.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(t.accent)
@@ -381,16 +984,22 @@ class ChatListActivity : BaseActivity() {
             holder.name.text = c.name
             holder.last.text = when {
                 last == null -> if (c.phone.isBlank()) "Chat pribadi" else c.phone
-                last.type == "sticker" -> (if (last.fromMe) "Anda: " else "") + "🖼 Stiker"
-                last.fromMe -> "Anda: ${last.text}"
-                else -> last.text
+                last.fromMe -> "Anda: " + MessageCodec.previewLabel(last.type, last.text)
+                else -> MessageCodec.previewLabel(last.type, last.text)
             }
             val unread = Store.unreadCount(c.id)
             holder.time.text = last?.let { Fmt.time(it.ts) } ?: ""
             holder.time.setTextColor(if (unread > 0) 0xFF25D366.toInt() else t.textSecondary)
             holder.unread.visibility = if (unread > 0) View.VISIBLE else View.GONE
             holder.unread.text = if (unread > 9) "9+" else unread.toString()
-            holder.root.setOnClickListener { onClick(c) }
+            holder.pin.visibility = if (Store.isPinned(c.id)) View.VISIBLE else View.GONE
+            holder.root.setOnClickListener {
+                if (selectionMode) toggleSelection(c) else onClick(c)
+            }
+            holder.root.setOnLongClickListener {
+                if (selectionMode) toggleSelection(c) else enterSelection(c)
+                true
+            }
         }
 
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -400,6 +1009,8 @@ class ChatListActivity : BaseActivity() {
             val last: TextView = v.findViewById(R.id.tvLast)
             val time: TextView = v.findViewById(R.id.tvTime)
             val unread: TextView = v.findViewById(R.id.tvUnread)
+            val pin: TextView = v.findViewById(R.id.tvPin)
+            val check: TextView = v.findViewById(R.id.tvCheck)
         }
     }
 }

@@ -23,13 +23,14 @@ function loadData() {
       if (!d.users) d.users = {};
       if (!d.friends) d.friends = {};
       if (!d.messages) d.messages = [];
+      if (!d.statuses) d.statuses = {};
       if (!d.accounts) d.accounts = {};
       return d;
     }
   } catch (e) {
     console.error('[data] gagal memuat data.json:', e.message);
   }
-  return { users: {}, friends: {}, messages: [], accounts: {} };
+  return { users: {}, friends: {}, messages: [], accounts: {}, statuses: {} };
 }
 
 function saveData() {
@@ -256,6 +257,89 @@ app.post('/api/account/pin', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/account/password', (req, res) => {
+  const phone = normPhone(req.body && req.body.phone);
+  const oldPassHash = String((req.body && req.body.oldPassHash) || '');
+  const newPassHash = String((req.body && req.body.newPassHash) || '');
+  const acc = data.accounts[phone];
+  if (!acc) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+  if ((acc.passHash || '') !== oldPassHash) return res.status(403).json({ error: 'Password lama salah' });
+  if (!newPassHash) return res.status(400).json({ error: 'Password baru wajib' });
+  acc.passHash = newPassHash;
+  saveData();
+  res.json({ ok: true });
+});
+
+app.post('/api/account/rename', (req, res) => {
+  const phone = normPhone(req.body && req.body.phone);
+  const pinHash = String((req.body && req.body.pinHash) || '');
+  const name = String((req.body && req.body.name) || '').slice(0, 60);
+  const acc = data.accounts[phone];
+  if (!acc) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+  if (acc.pinHash !== pinHash) return res.status(403).json({ error: 'PIN salah' });
+  if (!name) return res.status(400).json({ error: 'Nama wajib diisi' });
+  if (!data.users[phone]) data.users[phone] = { phone, name, createdAt: Date.now(), online: false };
+  data.users[phone].name = name;
+  saveData();
+  res.json({ ok: true, user: data.users[phone] });
+});
+
+app.post('/api/account/change-phone', (req, res) => {
+  const oldPhone = normPhone(req.body && req.body.oldPhone);
+  const newPhone = normPhone(req.body && req.body.newPhone);
+  const pinHash = String((req.body && req.body.pinHash) || '');
+  const acc = data.accounts[oldPhone];
+  if (!acc) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+  if (acc.pinHash !== pinHash) return res.status(403).json({ error: 'PIN salah' });
+  if (!/^[1-9]\d{6,14}$/.test(newPhone)) return res.status(400).json({ error: 'Nomor baru tidak valid' });
+  if (data.accounts[newPhone]) return res.status(409).json({ error: 'Nomor baru sudah terdaftar' });
+  const newPinHash = String((req.body && req.body.newPinHash) || '');
+  const newPassHash = String((req.body && req.body.newPassHash) || '');
+  if (newPinHash) acc.pinHash = newPinHash;
+  if (newPassHash) acc.passHash = newPassHash;
+  const oldUser = data.users[oldPhone] || { phone: oldPhone, name: oldPhone, createdAt: Date.now(), online: false };
+  delete data.accounts[oldPhone];
+  acc.phone = newPhone;
+  data.accounts[newPhone] = acc;
+  delete data.users[oldPhone];
+  oldUser.phone = newPhone;
+  data.users[newPhone] = oldUser;
+  const oldFriends = data.friends[oldPhone] || {};
+  delete data.friends[oldPhone];
+  data.friends[newPhone] = oldFriends;
+  for (const other of Object.keys(data.friends)) {
+    if (other === newPhone) continue;
+    const map = data.friends[other];
+    if (map && map[oldPhone]) {
+      map[newPhone] = map[oldPhone];
+      delete map[oldPhone];
+    }
+  }
+  for (const m of data.messages) {
+    if (m.from === oldPhone) m.from = newPhone;
+    if (m.to === oldPhone) m.to = newPhone;
+  }
+  saveData();
+  res.json({ ok: true, token: acc.token, user: data.users[newPhone] });
+});
+
+app.post('/api/account/delete', (req, res) => {
+  const phone = normPhone(req.body && req.body.phone);
+  const pinHash = String((req.body && req.body.pinHash) || '');
+  const acc = data.accounts[phone];
+  if (!acc) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+  if (acc.pinHash !== pinHash) return res.status(403).json({ error: 'PIN salah' });
+  data.messages = data.messages.filter((m) => m.from !== phone && m.to !== phone);
+  for (const other of Object.keys(data.friends)) {
+    if (data.friends[other]) delete data.friends[other][phone];
+  }
+  delete data.friends[phone];
+  delete data.users[phone];
+  delete data.accounts[phone];
+  saveData();
+  res.json({ ok: true, wiped: true });
+});
+
 // ---------- REST API ----------
 app.get('/api/health', (req, res) => res.json({ ok: true, time: Date.now() }));
 
@@ -366,9 +450,11 @@ io.on('connection', (socket) => {
     const from = socket.data.phone;
     if (!from) return;
     const to = String(msg.to || '').replace(/[^\d+]/g, '');
-    const type = msg.type === 'sticker' ? 'sticker' : 'text';
+    const allowedTypes = ['text', 'sticker', 'image', 'doc', 'audio', 'location', 'contact', 'poll', 'event', 'call'];
+    const type = allowedTypes.includes(msg.type) ? msg.type : 'text';
     const text = String(msg.text || '').slice(0, 4000);
-    const stickerData = type === 'sticker' ? String(msg.data || '').slice(0, 700000) : '';
+    const dataLimit = (type === 'image' || type === 'doc' || type === 'audio') ? 3500000 : type === 'sticker' ? 700000 : 200000;
+    const stickerData = type === 'text' ? '' : String(msg.data || '').slice(0, dataLimit);
     const ttl = Math.max(0, Math.min(Number(msg.ttl) || 0, 7 * 24 * 60 * 60 * 1000));
     const viewLimit = Math.max(0, Math.min(Number(msg.viewLimit) || 0, 99));
     const replyId = String(msg.replyId || '').slice(0, 80);
@@ -377,7 +463,7 @@ io.on('connection', (socket) => {
     const replyType = msg.replyType === 'sticker' ? 'sticker' : 'text';
     if (!to) return;
     if (type === 'text' && !text) return;
-    if (type === 'sticker' && !stickerData) return;
+    if ((type === 'sticker' || type === 'image' || type === 'doc' || type === 'audio') && !stickerData) return;
     if (!data.users[to]) return;
 
     const message = {
@@ -449,6 +535,97 @@ io.on('connection', (socket) => {
     const m = data.messages.find((x) => x.id === id);
     if (!m || m.from !== socket.data.phone) return;
     removeMessage(id);
+  });
+
+  // ---- Status (24 jam) ----
+  const STATUS_TTL = 24 * 60 * 60 * 1000;
+  function freshStatuses(phone) {
+    return (data.statuses[phone] || []).filter((x) => Date.now() - x.ts < STATUS_TTL);
+  }
+  socket.on('status-post', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const it = (payload && payload.item) || {};
+    const type = ['text', 'image', 'voice', 'audio', 'video'].includes(it.type) ? it.type : 'text';
+    const limits = { text: 0, voice: 1500000, audio: 3500000, image: 2000000, video: 12000000 };
+    const itemData = String(it.data || '').slice(0, limits[type] || 0);
+    if (type !== 'text' && !itemData) return;
+    const excluded = Array.isArray(it.excluded) ? it.excluded.map((x) => String(x).replace(/[^\d+]/g, '')).filter(Boolean).slice(0, 500) : [];
+    const item = {
+      id: crypto.randomUUID(),
+      from,
+      type,
+      text: String(it.text || '').slice(0, 1000),
+      bg: Number(it.bg) || 0xFF375623,
+      data: itemData,
+      font: Math.max(0, Math.min(6, Number(it.font) || 0)),
+      overlay: String(it.overlay || '').slice(0, 300),
+      audioData: String(it.audioData || '').slice(0, 2000000),
+      excluded,
+      startMs: Math.max(0, Number(it.startMs) || 0),
+      endMs: Math.max(0, Number(it.endMs) || 0),
+      ts: Date.now(),
+    };
+    if (!data.statuses[from]) data.statuses[from] = [];
+    data.statuses[from] = [item, ...freshStatuses(from)].slice(0, 20);
+    saveData();
+    const out = { from, item };
+    socket.emit('status-updated', out);
+    const fr = (data.friends[from] || {});
+    for (const fp of Object.keys(fr)) {
+      if (excluded.includes(fp)) continue;
+      const s2 = onlineUsers.get(fp);
+      if (s2) io.to(s2).emit('status-updated', out);
+    }
+  });
+  socket.on('status-fetch', () => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const out = {};
+    const phones = [from, ...Object.keys(data.friends[from] || {})];
+    for (const ph of phones) {
+      const list = freshStatuses(ph).filter((x) => !(Array.isArray(x.excluded) && x.excluded.includes(from)));
+      if (list.length) out[ph] = list;
+    }
+    socket.emit('status-list', { statuses: out });
+  });
+  socket.on('status-delete', (payload) => {
+    const from = socket.data.phone;
+    const id = String((payload && payload.id) || '');
+    if (!from || !id) return;
+    if (data.statuses[from]) data.statuses[from] = data.statuses[from].filter((x) => x.id !== id);
+    saveData();
+    const out = { from, id };
+    socket.emit('status-deleted', out);
+    const fr = (data.friends[from] || {});
+    for (const fp of Object.keys(fr)) {
+      const s2 = onlineUsers.get(fp);
+      if (s2) io.to(s2).emit('status-deleted', out);
+    }
+  });
+
+  socket.on('poll-vote', (payloadIn) => {
+    const id = String((payloadIn && payloadIn.id) || '');
+    const idx = Number((payloadIn && payloadIn.index) || 0);
+    const multi = !!(payloadIn && payloadIn.multi);
+    const from = socket.data.phone;
+    if (!from || !id) return;
+    const m = data.messages.find((x) => x.id === id);
+    if (!m || m.type !== 'poll') return;
+    let poll;
+    try { poll = JSON.parse(m.data || '{}'); } catch (e) { return; }
+    if (!Array.isArray(poll.opts) || idx < 0 || idx >= poll.opts.length) return;
+    poll.votes = poll.votes || {};
+    const prev = poll.votes[from] || [];
+    const next = multi ? (prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]) : (prev.includes(idx) ? [] : [idx]);
+    poll.votes[from] = next;
+    m.data = JSON.stringify(poll);
+    saveData();
+    const out = { id, data: m.data, from: m.from, to: m.to };
+    for (const p of [m.from, m.to]) {
+      const s2 = onlineUsers.get(p);
+      if (s2) io.to(s2).emit('poll-updated', out);
+    }
   });
 
   socket.on('typing', (payload) => {

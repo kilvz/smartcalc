@@ -43,7 +43,7 @@ object Ui {
             it.setHintTextColor(t.textSecondary)
         }
         root.findViewById<View>(R.id.fab)?.let {
-            (it as FloatingActionButton).backgroundTintList = ColorStateList.valueOf(t.accent)
+            (it as? FloatingActionButton)?.backgroundTintList = ColorStateList.valueOf(t.accent)
         }
         root.findViewById<View>(R.id.btnTabEmoji)?.let { (it as TextView).setTextColor(t.textPrimary) }
         root.findViewById<View>(R.id.btnTabSticker)?.let { (it as TextView).setTextColor(t.textSecondary) }

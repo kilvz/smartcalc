@@ -32,6 +32,27 @@ data class Message(
     val replyType: String = "text"
 )
 
+data class StatusItem(
+    val id: String,
+    val type: String,
+    val text: String = "",
+    val path: String = "",
+    val bgColor: Int = 0xFF375623.toInt(),
+    val ts: Long = System.currentTimeMillis(),
+    val fontStyle: Int = 0,
+    val overlayText: String = "",
+    val audioPath: String = "",
+    val excluded: List<String> = emptyList(),
+    val startMs: Long = 0L,
+    val endMs: Long = 0L
+)
+
+data class CustomList(
+    val id: String,
+    val name: String,
+    val ids: List<String>
+)
+
 data class CallLog(
     val phone: String,
     val name: String,
@@ -120,6 +141,10 @@ object Store {
     var themeId: String = "dark"
     var secretTtlMs: Long = 0L
     var viewLimit: Int = 0
+    var readReceipts: Boolean = true
+    var keepArchived: Boolean = true
+    var fontSizeMode: Int = 1
+    var enterSend: Boolean = false
 
     private val contacts = mutableListOf<Contact>()
     private val messages = mutableMapOf<String, MutableList<Message>>()
@@ -127,6 +152,14 @@ object Store {
     private val chatTtl = mutableMapOf<String, Long>()
     private val chatView = mutableMapOf<String, Int>()
     private val callLogs = mutableListOf<CallLog>()
+    private val pinned = mutableSetOf<String>()
+    private val favorites = mutableSetOf<String>()
+    private val archived = mutableSetOf<String>()
+    private val muted = mutableSetOf<String>()
+    private val blocked = mutableSetOf<String>()
+    private val myStatuses = mutableListOf<StatusItem>()
+    private val otherStatuses = mutableMapOf<String, MutableList<StatusItem>>()
+    private val customLists = mutableListOf<CustomList>()
 
     fun init(ctx: Context) {
         if (loaded) return
@@ -174,6 +207,74 @@ object Store {
                 }
                 messages[key] = list
             }
+            fun loadSet(key: String): MutableSet<String> {
+                val arr = root.optJSONArray(key) ?: JSONArray()
+                val set = mutableSetOf<String>()
+                for (i in 0 until arr.length()) set.add(arr.optString(i))
+                return set
+            }
+            pinned.addAll(loadSet("pinned"))
+            favorites.addAll(loadSet("favorites"))
+            archived.addAll(loadSet("archived"))
+            muted.addAll(loadSet("muted"))
+            blocked.addAll(loadSet("blocked"))
+            val sts = root.optJSONArray("statuses") ?: JSONArray()
+            for (i in 0 until sts.length()) {
+                val o = sts.optJSONObject(i) ?: continue
+                myStatuses.add(
+                    StatusItem(
+                        o.optString("id"),
+                        o.optString("type", "text"),
+                        o.optString("text", ""),
+                        o.optString("path", ""),
+                        o.optInt("bg", 0xFF375623.toInt()),
+                                                o.optLong("ts", 0L),
+                        fontStyle = o.optInt("font", 0),
+                        overlayText = o.optString("overlay", ""),
+                        audioPath = o.optString("audioPath", ""),
+                        excluded = parseStringArray(o.optJSONArray("excluded")),
+                        startMs = o.optLong("startMs", 0L),
+                        endMs = o.optLong("endMs", 0L)
+                    )
+                )
+            }
+            val osts = root.optJSONObject("otherStatuses") ?: JSONObject()
+            for (key in osts.keys()) {
+                val arr = osts.optJSONArray(key) ?: continue
+                val list = mutableListOf<StatusItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    list.add(
+                        StatusItem(
+                            o.optString("id"),
+                            o.optString("type", "text"),
+                            o.optString("text", ""),
+                            o.optString("path", ""),
+                            o.optInt("bg", 0xFF375623.toInt()),
+                                                        o.optLong("ts", 0L),
+                            fontStyle = o.optInt("font", 0),
+                            overlayText = o.optString("overlay", ""),
+                            audioPath = o.optString("audioPath", ""),
+                            excluded = parseStringArray(o.optJSONArray("excluded")),
+                            startMs = o.optLong("startMs", 0L),
+                            endMs = o.optLong("endMs", 0L)
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) otherStatuses[key] = list
+            }
+            val cls2 = root.optJSONArray("customLists") ?: JSONArray()
+            for (i in 0 until cls2.length()) {
+                val o = cls2.optJSONObject(i) ?: continue
+                val idsArr = o.optJSONArray("ids") ?: JSONArray()
+                val ids = mutableListOf<String>()
+                for (j in 0 until idsArr.length()) ids.add(idsArr.optString(j))
+                customLists.add(CustomList(o.optString("id"), o.optString("name", "List"), ids))
+            }
+            readReceipts = root.optBoolean("readReceipts", true)
+            keepArchived = root.optBoolean("keepArchived", true)
+            fontSizeMode = root.optInt("fontSizeMode", 1)
+            enterSend = root.optBoolean("enterSend", false)
             val us = root.optJSONObject("unread") ?: JSONObject()
             for (key in us.keys()) unread[key] = us.optInt(key, 0)
             val ts = root.optJSONObject("chatTtl") ?: JSONObject()
@@ -197,6 +298,13 @@ object Store {
         } catch (_: Exception) {
             // data rusak -> mulai bersih
         }
+    }
+
+    private fun parseStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<String>()
+        for (i in 0 until arr.length()) out.add(arr.optString(i))
+        return out
     }
 
     private fun messageFromJson(contactId: String, o: JSONObject) = Message(
@@ -290,6 +398,62 @@ object Store {
             )
         }
         root.put("callLogs", cls)
+        root.put("pinned", JSONArray(pinned.toList()))
+        root.put("favorites", JSONArray(favorites.toList()))
+        root.put("archived", JSONArray(archived.toList()))
+        root.put("muted", JSONArray(muted.toList()))
+        root.put("blocked", JSONArray(blocked.toList()))
+        root.put("readReceipts", readReceipts)
+        root.put("keepArchived", keepArchived)
+        root.put("fontSizeMode", fontSizeMode)
+        root.put("enterSend", enterSend)
+        val sts = JSONArray()
+        for (st in myStatuses) {
+            sts.put(
+                JSONObject()
+                    .put("id", st.id)
+                    .put("type", st.type)
+                    .put("text", st.text)
+                    .put("path", st.path)
+                    .put("bg", st.bgColor)
+                    .put("ts", st.ts)
+                    .put("font", st.fontStyle)
+                    .put("overlay", st.overlayText)
+                    .put("audioPath", st.audioPath)
+                    .put("excluded", JSONArray(st.excluded))
+                    .put("startMs", st.startMs)
+                    .put("endMs", st.endMs)
+            )
+        }
+        root.put("statuses", sts)
+        val osts = JSONObject()
+        for ((phone, list) in otherStatuses) {
+            val arr = JSONArray()
+            for (st in list) {
+                arr.put(
+                    JSONObject()
+                        .put("id", st.id)
+                        .put("type", st.type)
+                        .put("text", st.text)
+                        .put("path", st.path)
+                        .put("bg", st.bgColor)
+                        .put("ts", st.ts)
+                    .put("font", st.fontStyle)
+                    .put("overlay", st.overlayText)
+                    .put("audioPath", st.audioPath)
+                    .put("excluded", JSONArray(st.excluded))
+                    .put("startMs", st.startMs)
+                    .put("endMs", st.endMs)
+                )
+            }
+            osts.put(phone, arr)
+        }
+        root.put("otherStatuses", osts)
+        val cls2 = JSONArray()
+        for (cl in customLists) {
+            cls2.put(JSONObject().put("id", cl.id).put("name", cl.name).put("ids", JSONArray(cl.ids)))
+        }
+        root.put("customLists", cls2)
         prefs.edit().putString("state", root.toString()).apply()
     }
 
@@ -311,7 +475,10 @@ object Store {
     }
 
     fun sortedContacts(): List<Contact> =
-        contacts.sortedByDescending { lastMessage(it.id)?.ts ?: 0L }
+        contacts.sortedWith(
+            compareByDescending<Contact> { pinned.contains(it.id) }
+                .thenByDescending { lastMessage(it.id)?.ts ?: 0L }
+        )
 
     fun allContacts(): List<Contact> = contacts.toList()
 
@@ -399,7 +566,91 @@ ttlMs: Long = 0L,
         save()
     }
 
-    fun ttlFor(contactId: String): Long = chatTtl[contactId] ?: 0L
+    fun isPinned(id: String): Boolean = pinned.contains(id)
+    fun isFavorite(id: String): Boolean = favorites.contains(id)
+    fun isArchived(id: String): Boolean = archived.contains(id)
+    fun togglePin(id: String) { if (!pinned.add(id)) pinned.remove(id); save() }
+    fun toggleFavorite(id: String) { if (!favorites.add(id)) favorites.remove(id); save() }
+    fun toggleArchive(id: String) { if (!archived.add(id)) archived.remove(id); save() }
+    fun isMuted(id: String): Boolean = muted.contains(id)
+    fun isMutedFor(key: String): Boolean =
+        muted.contains(key) || contactByPhone(key)?.let { muted.contains(it.id) } == true
+    fun setPinned(id: String, value: Boolean) { if (value) pinned.add(id) else pinned.remove(id); save() }
+    fun setFavorite(id: String, value: Boolean) { if (value) favorites.add(id) else favorites.remove(id); save() }
+    fun setArchived(id: String, value: Boolean) { if (value) archived.add(id) else archived.remove(id); save() }
+    fun setMuted(id: String, value: Boolean) { if (value) muted.add(id) else muted.remove(id); save() }
+    fun setUnread(id: String, n: Int) { unread[id] = n; save() }
+    fun deleteConversation(id: String) {
+        messages.remove(id)
+        unread.remove(id)
+        pinned.remove(id)
+        favorites.remove(id)
+        archived.remove(id)
+        muted.remove(id)
+        save()
+    }
+
+    fun isBlocked(id: String): Boolean = blocked.contains(id)
+    fun isBlockedFor(key: String): Boolean =
+        blocked.contains(key) || contactByPhone(key)?.let { blocked.contains(it.id) } == true
+    fun setBlocked(id: String, value: Boolean) { if (value) blocked.add(id) else blocked.remove(id); save() }
+    fun myStatuses(): List<StatusItem> = myStatuses.toList()
+    fun addStatus(item: StatusItem) { myStatuses.add(0, item); save() }
+    fun deleteStatus(id: String) { myStatuses.removeAll { it.id == id }; save() }
+    fun statusesFor(phone: String): List<StatusItem> = otherStatuses[phone]?.toList() ?: emptyList()
+    fun addOtherStatus(phone: String, item: StatusItem) {
+        if (phone.isBlank()) return
+        val list = otherStatuses.getOrPut(phone) { mutableListOf() }
+        list.removeAll { it.id == item.id }
+        list.add(0, item)
+        save()
+    }
+    fun removeOtherStatus(phone: String, id: String) {
+        val list = otherStatuses[phone] ?: return
+        list.removeAll { it.id == id }
+        if (list.isEmpty()) otherStatuses.remove(phone)
+        save()
+    }
+    fun replaceOtherStatuses(map: Map<String, List<StatusItem>>) {
+        otherStatuses.clear()
+        for ((phone, list) in map) if (list.isNotEmpty()) otherStatuses[phone] = list.toMutableList()
+        save()
+    }
+    fun updateMessageData(id: String, data: String): Boolean {
+        for ((_, list) in messages) {
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx >= 0) {
+                list[idx] = list[idx].copy(mediaPath = data)
+                save()
+                return true
+            }
+        }
+        return false
+    }
+    fun clearConversation(id: String) {
+        messages[id] = mutableListOf()
+        unread[id] = 0
+        save()
+    }
+    fun customLists(): List<CustomList> = customLists.toList()
+    fun addCustomList(name: String, ids: List<String>): CustomList {
+        val cl = CustomList(java.util.UUID.randomUUID().toString(), name, ids)
+        customLists.add(cl)
+        save()
+        return cl
+    }
+    fun addToCustomList(listId: String, contactId: String): Boolean {
+        val idx = customLists.indexOfFirst { it.id == listId }
+        if (idx < 0) return false
+        val cl = customLists[idx]
+        if (contactId in cl.ids) return false
+        customLists[idx] = cl.copy(ids = cl.ids + contactId)
+        save()
+        return true
+    }
+    fun clearCallLogs() { callLogs.clear(); save() }
+
+    fun ttlFor(contactId: String): Long = chatTtl[contactId] ?: secretTtlMs
 
     fun viewFor(contactId: String): Int = chatView[contactId] ?: 0
 

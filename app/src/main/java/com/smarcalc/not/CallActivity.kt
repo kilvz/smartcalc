@@ -13,6 +13,9 @@ import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.data.Store
 import com.smarcalc.not.util.Fmt
 import com.smarcalc.not.util.Notifier
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -85,6 +88,11 @@ class CallActivity : BaseActivity() {
     private var logged = false
     private var audioOnly = false
     private var vibrator: android.os.Vibrator? = null
+    private var speakerOn = false
+    private var videoOn = true
+    private var torchOn = false
+    private var wasInPip = false
+    private var pipClosed = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -114,27 +122,54 @@ class CallActivity : BaseActivity() {
         contactName = intent.getStringExtra(EXTRA_NAME) ?: phone
         incomingOffer = intent.getStringExtra(EXTRA_OFFER) ?: ""
         audioOnly = intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false)
+        b.rootLayout.background = doodleBackground()
         if (audioOnly) {
             b.localView.visibility = View.GONE
             b.remoteView.visibility = View.GONE
             b.btnSwitch.visibility = View.GONE
+            b.btnTorch.visibility = View.GONE
+            b.btnExpand.visibility = View.GONE
             b.avatarCenter.visibility = View.VISIBLE
-            b.avatarCenter.text = com.smarcalc.not.util.Fmt.initial(contactName.ifBlank { phone })
             b.tvStatus.text = "Panggilan suara masuk…"
-            b.btnAccept.text = "📞"
+            b.btnAccept.setImageResource(R.drawable.ic_call)
+            b.btnVideo.visibility = View.GONE
+            b.privacyCam.setColorFilter(0xFF8A8A8A.toInt())
         }
         if (mode == "incoming") startRingVibration()
 
         b.tvName.text = contactName
         b.tvStatus.text = if (mode == "incoming") "Panggilan video masuk…" else "Memanggil…"
-        b.incomingControls.visibility = if (mode == "incoming") View.VISIBLE else View.GONE
-        b.controls.visibility = if (mode == "incoming") View.GONE else View.VISIBLE
+        updateControlsVisibility()
 
         b.btnEnd.setOnClickListener { endCall(sendEvent = true) }
         b.btnDecline.setOnClickListener { endCall(sendEvent = true) }
         b.btnAccept.setOnClickListener { acceptIncoming() }
         b.btnMute.setOnClickListener { toggleMute() }
         b.btnSwitch.setOnClickListener { switchCamera() }
+        b.btnSpeaker.setOnClickListener { toggleSpeaker() }
+        b.btnVideo.setOnClickListener { toggleVideo() }
+        b.btnTorch.setOnClickListener { toggleTorch() }
+        b.btnAddPerson.setOnClickListener {
+            Toast.makeText(this, "Panggilan grup segera hadir", Toast.LENGTH_SHORT).show()
+        }
+        b.btnMore.setOnClickListener { showMoreMenu(b.btnMore) }
+        if (!audioOnly) {
+            setSpeakerphoneInternal(true)
+            updateSpeakerUi()
+        }
+        b.localView.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: android.view.View, out: android.graphics.Outline) {
+                out.setRoundRect(0, 0, v.width, v.height, 28f)
+            }
+        }
+        b.localView.clipToOutline = true
+        b.btnSpeakerA.setOnClickListener { toggleSpeaker() }
+        b.btnVideoA.setOnClickListener { enableVideoFromAudio() }
+        b.btnMuteA.setOnClickListener { toggleMute() }
+        b.btnMoreA.setOnClickListener { showMoreMenu(b.btnMoreA) }
+        b.btnShareA.setOnClickListener { shareApp() }
+        b.btnEndA.setOnClickListener { endCall(sendEvent = true) }
+        b.btnExpand.setOnClickListener { enterPip() }
 
         ChatClient.listener = ::onEvent
 
@@ -165,8 +200,7 @@ class CallActivity : BaseActivity() {
             requestPermissions()
             return
         }
-        b.incomingControls.visibility = View.GONE
-        b.controls.visibility = View.VISIBLE
+        updateControlsVisibility()
         b.tvStatus.text = "Menghubungkan…"
         onPermissionsReady()
     }
@@ -442,6 +476,29 @@ class CallActivity : BaseActivity() {
                 if (p != null && remoteDescriptionSet) p.addIceCandidate(candidate)
                 else pendingCandidates.add(candidate)
             }
+            "call-offer" -> {
+                val offer = data.optJSONObject("offer") ?: return
+                val desc = SessionDescription(SessionDescription.Type.OFFER, offer.optString("sdp"))
+                pc?.setRemoteDescription(object : SdpObserver {
+                    override fun onCreateSuccess(sdp: SessionDescription) {}
+                    override fun onCreateFailure(error: String) {}
+                    override fun onSetSuccess() { createAnswer() }
+                    override fun onSetFailure(error: String) {}
+                }, desc)
+                if (audioOnly) {
+                    audioOnly = false
+                    videoOn = true
+                    b.avatarCenter.visibility = View.GONE
+                    b.remoteView.visibility = View.VISIBLE
+                    b.localView.visibility = View.VISIBLE
+                    b.utilityCol.visibility = View.VISIBLE
+                    b.btnSwitch.visibility = View.VISIBLE
+                    b.btnTorch.visibility = View.VISIBLE
+                    b.btnExpand.visibility = View.VISIBLE
+                    b.privacyCam.setColorFilter(0xFFFFFFFF.toInt())
+                    updateControlsVisibility()
+                }
+            }
             "call-end", "call-declined" -> {
                 Toast.makeText(this, "Panggilan berakhir", Toast.LENGTH_SHORT).show()
                 endCall(sendEvent = false)
@@ -456,13 +513,206 @@ class CallActivity : BaseActivity() {
     private fun toggleMute() {
         micOn = !micOn
         audioTrack?.setEnabled(micOn)
-        b.btnMute.alpha = if (micOn) 1f else 0.45f
+        b.btnMute.setImageResource(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off)
+        b.btnMuteA.setImageResource(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off)
+        b.btnMute.setColorFilter(if (micOn) 0xFFFFFFFF.toInt() else 0xFFF48FB1.toInt())
+    }
+
+    private fun setSpeakerphoneInternal(on: Boolean) {
+        speakerOn = on
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val type = if (on) android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                else android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                val dev = am.availableCommunicationDevices.firstOrNull { it.type == type }
+                if (dev != null) am.setCommunicationDevice(dev)
+            } else {
+                @Suppress("DEPRECATION") am.isSpeakerphoneOn = on
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateSpeakerUi() {
+        val bg = if (speakerOn) R.drawable.bg_call_btn_active else R.drawable.bg_call_btn_dark
+        val tint = if (speakerOn) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        b.btnSpeaker.setBackgroundResource(bg)
+        b.btnSpeaker.setColorFilter(tint)
+        b.btnSpeakerA.setBackgroundResource(bg)
+        b.btnSpeakerA.setColorFilter(tint)
+    }
+
+    private fun toggleSpeaker() {
+        setSpeakerphoneInternal(!speakerOn)
+        updateSpeakerUi()
+    }
+
+    private fun toggleVideo() {
+        if (audioOnly) return
+        videoOn = !videoOn
+        videoTrack?.setEnabled(videoOn)
+        b.localView.visibility = if (videoOn) View.VISIBLE else View.GONE
+        val tint = if (videoOn) 0xFFFFFFFF.toInt() else 0xFF8A8A8A.toInt()
+        b.btnVideo.setColorFilter(tint)
+        b.privacyCam.setColorFilter(tint)
+    }
+
+    private fun toggleTorch() {
+        try {
+            val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+            val id = cm.cameraIdList.firstOrNull { cid ->
+                val ch = cm.getCameraCharacteristics(cid)
+                ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK &&
+                    ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: run {
+                Toast.makeText(this, "Senter tidak tersedia", Toast.LENGTH_SHORT).show()
+                return
+            }
+            torchOn = !torchOn
+            cm.setTorchMode(id, torchOn)
+            b.btnTorch.setColorFilter(if (torchOn) 0xFFFFB340.toInt() else 0xFFFFFFFF.toInt())
+        } catch (_: Exception) {
+            torchOn = false
+            Toast.makeText(this, "Senter tidak bisa dinyalakan", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showMoreMenu(anchorView: android.view.View) {
+        val popup = android.widget.PopupMenu(this, anchorView)
+        popup.menu.add(0, 1, 0, if (speakerOn) "Speaker: Nyala" else "Speaker: Mati")
+        if (!audioOnly) {
+            popup.menu.add(0, 2, 1, if (videoOn) "Matikan kamera" else "Nyalakan kamera")
+            popup.menu.add(0, 3, 2, "Ganti kamera")
+        }
+        popup.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> toggleSpeaker()
+                2 -> toggleVideo()
+                3 -> switchCamera()
+            }
+            true
+        }
+        popup.show()
     }
 
     private fun switchCamera() {
         frontCamera = !frontCamera
         val capturer = videoCapturer as? org.webrtc.CameraVideoCapturer ?: return
         capturer.switchCamera(null)
+    }
+
+    private fun updateControlsVisibility() {
+        val incoming = mode == "incoming" && !accepted
+        b.incomingControls.visibility = if (incoming) View.VISIBLE else View.GONE
+        if (incoming) {
+            b.controls.visibility = View.GONE
+            b.audioPanel.visibility = View.GONE
+        } else if (audioOnly) {
+            b.controls.visibility = View.GONE
+            b.audioPanel.visibility = View.VISIBLE
+        } else {
+            b.controls.visibility = View.VISIBLE
+            b.audioPanel.visibility = View.GONE
+        }
+    }
+
+    private fun doodleBackground(): android.graphics.drawable.Drawable {
+        val bmp = android.graphics.BitmapFactory.decodeResource(resources, R.drawable.chat_wallpaper)
+        val tile = android.graphics.drawable.BitmapDrawable(resources, bmp).apply {
+            setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+        }
+        return android.graphics.drawable.LayerDrawable(
+            arrayOf(android.graphics.drawable.ColorDrawable(0xFF0B141A.toInt()), tile)
+        )
+    }
+
+    private fun enterPip() {
+        if (audioOnly || android.os.Build.VERSION.SDK_INT < 26) return
+        try {
+            val params = android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational(9, 16))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (_: Exception) {
+            Toast.makeText(this, "PiP tidak didukung perangkat ini", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun shareApp() {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Ngobrol di SmartCalc: https://samrtcalc.alwaysdata.net/")
+        }
+        startActivity(Intent.createChooser(send, "Bagikan"))
+    }
+
+    private fun enableVideoFromAudio() {
+        if (!audioOnly || videoOn) return
+        try {
+            val f = factory ?: return
+            val p = pc ?: return
+            if (videoTrack == null) {
+                videoSource = f.createVideoSource(false)
+                videoTrack = f.createVideoTrack("video0", videoSource)
+                surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
+                videoCapturer = createCameraCapturer(frontCamera)
+                videoCapturer?.initialize(surfaceHelper, applicationContext, videoSource!!.capturerObserver)
+                videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+                p.addTrack(videoTrack, listOf("stream0"))
+            }
+            audioOnly = false
+            videoOn = true
+            b.avatarCenter.visibility = View.GONE
+            b.remoteView.visibility = View.VISIBLE
+            b.localView.visibility = View.VISIBLE
+            b.utilityCol.visibility = View.VISIBLE
+            b.btnSwitch.visibility = View.VISIBLE
+            b.btnTorch.visibility = View.VISIBLE
+            b.btnExpand.visibility = View.VISIBLE
+            b.privacyCam.setColorFilter(0xFFFFFFFF.toInt())
+            videoTrack?.addSink(b.localView)
+            tuneVideoQuality()
+            updateControlsVisibility()
+            createOffer()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Kamera tidak bisa dinyalakan", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        if (inPip) {
+            b.controls.visibility = View.GONE
+            b.audioPanel.visibility = View.GONE
+            b.incomingControls.visibility = View.GONE
+            b.utilityCol.visibility = View.GONE
+            b.btnExpand.visibility = View.GONE
+            b.privacyPill.visibility = View.GONE
+            b.nameBlock.visibility = View.GONE
+            wasInPip = true
+        } else {
+            if (wasInPip) pipClosed = true
+            wasInPip = false
+            b.privacyPill.visibility = View.VISIBLE
+            b.nameBlock.visibility = View.VISIBLE
+            b.btnExpand.visibility = if (audioOnly) View.GONE else View.VISIBLE
+            b.utilityCol.visibility = View.VISIBLE
+            updateControlsVisibility()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pipClosed = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (pipClosed) {
+            pipClosed = false
+            endCall(sendEvent = true)
+        }
     }
 
     private fun startRingVibration() {
@@ -488,6 +738,7 @@ class CallActivity : BaseActivity() {
 
     private fun endCall(sendEvent: Boolean) {
         stopRingVibration()
+        setSpeakerphoneInternal(false)
         if (sendEvent) {
             ChatClient.emitCall("call-end", JSONObject().put("to", phone))
         }
@@ -500,7 +751,23 @@ class CallActivity : BaseActivity() {
                 else -> "missed"
             }
             try {
+                Store.init(this)
                 Store.addCallLog(phone, contactName.ifBlank { phone }, dir, System.currentTimeMillis(), dur, !audioOnly)
+                // Bubble panggilan di chat (lokal; lawan juga mencatat bubble-nya sendiri saat panggilan berakhir)
+                try {
+                    val contact = Store.contactByPhone(phone) ?: Store.addContact(contactName.ifBlank { phone }, phone)
+                    val label = if (!audioOnly) "Panggilan video" else "Panggilan suara"
+                    val payload = JSONObject()
+                        .put("video", !audioOnly)
+                        .put("dur", dur)
+                        .put("dir", dir)
+                        .toString()
+                    Store.addMessage(
+                        contact.id, label, fromMe = dir == "out",
+                        type = "call", mediaPath = payload
+                    )
+                } catch (_: Exception) {
+                }
                 if (dir == "missed") {
                     val nm = contactName.ifBlank { phone }
                     val cnt = Store.missedByPhone()[phone] ?: 1

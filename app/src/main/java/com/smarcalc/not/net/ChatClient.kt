@@ -69,7 +69,8 @@ object ChatClient {
                 emitToUi("disconnect", JSONObject())
             }
             for (event in listOf(
-                "message", "typing", "online", "message-deleted", "message-viewed", "message-edited",
+                "message", "typing", "online", "message-deleted", "message-viewed", "message-edited", "poll-updated",
+                "status-updated", "status-list", "status-deleted",
                 "call-offer", "call-answer", "ice-candidate", "call-end",
                 "call-declined", "call-unavailable"
             )) {
@@ -126,6 +127,40 @@ object ChatClient {
         s.emit("message", payload)
     }
 
+    /** Kirim status (teks/gambar/suara) ke server; server meneruskannya ke teman. */
+    fun postStatus(
+        type: String, text: String, bg: Int, data: String = "",
+        fontStyle: Int = 0, overlay: String = "", audioData: String = "",
+        excluded: List<String> = emptyList(), startMs: Long = 0L, endMs: Long = 0L
+    ) {
+        val s = socket ?: return
+        if (!s.connected()) return
+        val exc = JSONArray()
+        for (p in excluded) exc.put(p)
+        val item = JSONObject()
+            .put("type", type)
+            .put("text", text)
+            .put("bg", bg)
+            .put("data", data)
+            .put("font", fontStyle)
+            .put("overlay", overlay)
+            .put("audioData", audioData)
+            .put("excluded", exc)
+            .put("startMs", startMs)
+            .put("endMs", endMs)
+        s.emit("status-post", JSONObject().put("item", item))
+    }
+
+    fun fetchStatuses() {
+        val s = socket ?: return
+        if (s.connected()) s.emit("status-fetch", JSONObject())
+    }
+
+    fun deleteStatus(id: String) {
+        val s = socket ?: return
+        if (s.connected()) s.emit("status-delete", JSONObject().put("id", id))
+    }
+
     fun sendViewed(id: String) {
         val s = socket ?: return
         if (s.connected()) s.emit("message-viewed", JSONObject().put("id", id))
@@ -162,6 +197,42 @@ object ChatClient {
     fun accountChangePin(phone: String, oldHash: String, newHash: String, cb: (Int, JSONObject?) -> Unit) {
         val url = (baseUrl.ifBlank { Store.serverUrl }).trimEnd('/') + "/api/account/pin"
         postJsonCode(url, JSONObject().put("phone", phone).put("oldPinHash", oldHash).put("newPinHash", newHash)) { code, obj ->
+            main.post { cb(code, obj) }
+        }
+    }
+
+    fun accountPassword(phone: String, oldHash: String, newHash: String, cb: (Int, JSONObject?) -> Unit) {
+        val url = (baseUrl.ifBlank { Store.serverUrl }).trimEnd('/') + "/api/account/password"
+        postJsonCode(url, JSONObject().put("phone", phone).put("oldPassHash", oldHash).put("newPassHash", newHash)) { code, obj ->
+            main.post { cb(code, obj) }
+        }
+    }
+
+    fun accountRename(phone: String, pinHash: String, name: String, cb: (Int, JSONObject?) -> Unit) {
+        val url = (baseUrl.ifBlank { Store.serverUrl }).trimEnd('/') + "/api/account/rename"
+        postJsonCode(url, JSONObject().put("phone", phone).put("pinHash", pinHash).put("name", name)) { code, obj ->
+            main.post { cb(code, obj) }
+        }
+    }
+
+    fun accountChangePhone(
+        oldPhone: String, newPhone: String, pinHash: String,
+        newPinHash: String = "", newPassHash: String = "",
+        cb: (Int, JSONObject?) -> Unit
+    ) {
+        val url = (baseUrl.ifBlank { Store.serverUrl }).trimEnd('/') + "/api/account/change-phone"
+        postJsonCode(
+            url,
+            JSONObject().put("oldPhone", oldPhone).put("newPhone", newPhone).put("pinHash", pinHash)
+                .put("newPinHash", newPinHash).put("newPassHash", newPassHash)
+        ) { code, obj ->
+            main.post { cb(code, obj) }
+        }
+    }
+
+    fun accountDelete(phone: String, pinHash: String, cb: (Int, JSONObject?) -> Unit) {
+        val url = (baseUrl.ifBlank { Store.serverUrl }).trimEnd('/') + "/api/account/delete"
+        postJsonCode(url, JSONObject().put("phone", phone).put("pinHash", pinHash)) { code, obj ->
             main.post { cb(code, obj) }
         }
     }

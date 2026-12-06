@@ -10,6 +10,9 @@ import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.net.UpdateManager
 import com.smarcalc.not.util.Crypto
 import com.smarcalc.not.util.Nav
+import com.smarcalc.not.util.Dialogs
+import com.smarcalc.not.util.Fmt
+import com.smarcalc.not.util.Trivia
 import com.smarcalc.not.util.Ui
 
 class SettingsActivity : BaseActivity() {
@@ -42,6 +45,7 @@ class SettingsActivity : BaseActivity() {
                 Store.themeId = Themes.ALL[position].id
                 Store.save()
                 Ui.applyChat(this@SettingsActivity, b.root)
+                b.tvThemeSub.text = Themes.ALL[position].label
                 (b.spTheme.selectedView as? android.widget.TextView)?.setTextColor(Store.theme.inputText)
                 b.tvFooter.setTextColor(Store.theme.textSecondary)
             }
@@ -50,6 +54,31 @@ class SettingsActivity : BaseActivity() {
         }
 
         b.btnBack.setOnClickListener { Nav.close(this) }
+        refreshProfileHeader()
+        b.btnProfileSearch.setOnClickListener { Nav.open(this, Intent(this, SearchActivity::class.java)) }
+        b.btnProfileShare.setOnClickListener {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "Hubungi saya di SmartCalc: ${b.tvHandle.text} · https://samrtcalc.alwaysdata.net/")
+            }
+            startActivity(Intent.createChooser(send, "Bagikan profil"))
+        }
+        b.btnProfileEdit.setOnClickListener {
+            scrollToView(b.formSection)
+            b.etName.requestFocus()
+        }
+        b.avatarProfile.setOnClickListener {
+            Toast.makeText(this, "Foto profil segera hadir", Toast.LENGTH_SHORT).show()
+        }
+        b.btnAvatarPlus.setOnClickListener {
+            Toast.makeText(this, "Foto profil segera hadir", Toast.LENGTH_SHORT).show()
+        }
+        b.rowProfile.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "profil")) }
+        b.rowAccount.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "akun")) }
+        b.rowTheme.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "tema")) }
+        b.rowChats.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "chat")) }
+        b.rowPrivacy.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "privasi")) }
+        b.rowNotif.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "notif")) }
         b.btnSave.setOnClickListener { save() }
         b.btnLock.setOnClickListener { lockNow() }
     }
@@ -85,11 +114,59 @@ class SettingsActivity : BaseActivity() {
     private fun applyProfile() {
         Store.userName = b.etName.text?.toString()?.trim().orEmpty()
         Store.save()
+        refreshProfileHeader()
         ChatClient.disconnect()
         ChatClient.connect(Store.serverUrl, Store.phone, Store.userName)
         b.etOldPin.setText("")
         b.etNewPin.setText("")
         Toast.makeText(this, "Pengaturan tersimpan", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshProfileHeader() {
+        val name = Store.userName.ifBlank { Store.phone }
+        b.tvProfileName.text = name.ifBlank { "Pengguna" }
+        b.avatarProfile.text = Fmt.initial(name.ifBlank { "S" })
+        val handleBase = Store.userName.ifBlank { Store.phone }
+            .lowercase().filter { it.isLetterOrDigit() }
+        b.tvHandle.text = "@" + handleBase.ifBlank { "smartcalc" }
+        val facts = Trivia.BUILTIN
+        b.tvBubble.text = facts[kotlin.random.Random.nextInt(facts.size)].take(52) + "…"
+        b.tvThemeSub.text = Themes.ALL.firstOrNull { it.id == Store.themeId }?.label ?: "Tema"
+    }
+
+    private fun scrollToView(target: android.view.View) {
+        b.scrollSettings.smoothScrollTo(0, absTop(target))
+    }
+
+    private fun absTop(v: android.view.View): Int {
+        var y = v.top
+        var p: android.view.View? = v.parent as? android.view.View
+        while (p != null && p != b.scrollSettings) {
+            y += p.top
+            p = p.parent as? android.view.View
+        }
+        return y
+    }
+
+    private fun openNotifSettings() {
+        try {
+            val intent = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, "smartcalc_v2")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (_: Exception) {
+                Toast.makeText(this, "Buka Pengaturan Android > Notifikasi > SmartCalc", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun lockNow() {

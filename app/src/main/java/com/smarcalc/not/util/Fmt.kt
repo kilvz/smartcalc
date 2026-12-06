@@ -41,6 +41,14 @@ object Fmt {
         }
     }
 
+    fun recentTime(ts: Long): String {
+        if (ts <= 0) return ""
+        val diffSec = (System.currentTimeMillis() - ts) / 1000
+        if (diffSec < 60) return "Baru saja"
+        if (diffSec < 3600) return "${diffSec / 60} menit lalu"
+        return callTime(ts)
+    }
+
     fun callTime(ts: Long): String {
         if (ts <= 0) return ""
         val hm = chatTime(ts)

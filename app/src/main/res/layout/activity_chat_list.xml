@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
@@ -12,51 +11,252 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <LinearLayout
+                <FrameLayout
             android:id="@+id/header"
             android:layout_width="match_parent"
             android:layout_height="64dp"
-            android:background="#FF1F2C34"
+            android:background="#FF1F2C34">
+
+            <LinearLayout
+                android:id="@+id/rowNormal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp">
+
+                <TextView
+                    android:id="@+id/tvTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/chat_title"
+                    android:textColor="@color/white"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/btnMoreMenu"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_more"
+                    android:contentDescription="Menu" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowSelection"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/btnSelBack"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_arrow_back"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Batal" />
+
+                <TextView
+                    android:id="@+id/tvSelCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="1"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <ImageView
+                    android:id="@+id/btnSelPin"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
+                    android:src="@drawable/ic_pin"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Sematkan" />
+
+                <ImageView
+                    android:id="@+id/btnSelDelete"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
+                    android:src="@drawable/ic_trash"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Hapus" />
+
+                <ImageView
+                    android:id="@+id/btnSelMute"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
+                    android:src="@drawable/ic_bell_off"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Bisukan" />
+
+                <ImageView
+                    android:id="@+id/btnSelArchive"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
+                    android:src="@drawable/ic_archive"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Arsipkan" />
+
+                <ImageView
+                    android:id="@+id/btnSelMore"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:padding="11dp"
+                    android:src="@drawable/ic_more"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Lainnya" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/searchBar"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_search_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+            android:paddingHorizontal="14dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_search"
+                android:tint="#FF8696A0" />
 
             <TextView
-                android:id="@+id/tvTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:text="Cari atau Search"
+                android:textColor="#FF8696A0"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/chipsRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingHorizontal="16dp">
+
+                <TextView
+                    android:id="@+id/chipAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip_selected"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="Semua"
+                    android:textColor="#FF07221A"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipUnread"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="Belum dibaca"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/chipFav"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="Favorit"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/chipGroups"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="Grup"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/chipComm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="Komunitas"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/rowArchived"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <ImageView
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:src="@drawable/ic_archive"
+                android:tint="#FF8696A0" />
+
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
                 android:layout_weight="1"
-                android:text="@string/chat_title"
-                android:textColor="@color/white"
-                android:textSize="22sp"
-                android:textStyle="bold" />
-
-            <ImageView
-                android:id="@+id/btnCamera"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="9dp"
-                android:src="@drawable/ic_camera"
-                android:contentDescription="Kamera" />
-
-            <ImageView
-                android:id="@+id/btnSearch"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:padding="9dp"
-                android:src="@drawable/ic_search"
-                android:contentDescription="Cari" />
+                android:text="Diarsipkan"
+                android:textColor="#FFE9EDEF"
+                android:textSize="15sp" />
 
             <TextView
-                android:id="@+id/avatarHeader"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_avatar"
-                android:gravity="center"
-                android:textColor="@color/white"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:id="@+id/tvArchivedCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0"
+                android:textColor="#FF8696A0"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <FrameLayout
@@ -70,76 +270,13 @@
                 android:layout_height="match_parent"
                 android:orientation="vertical">
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingTop="12dp"
-                    android:text="Status"
-                    android:textColor="#FFE9EDEF"
-                    android:textSize="19sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:id="@+id/statusRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="10dp">
-
-                    <TextView
-                        android:layout_width="46dp"
-                        android:layout_height="46dp"
-                        android:background="@drawable/bg_avatar"
-                        android:gravity="center"
-                        android:text="＋"
-                        android:textColor="@color/white"
-                        android:textSize="20sp" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Status saya"
-                            android:textColor="#FFE9EDEF"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Ketuk untuk menambah pembaruan status"
-                            android:textColor="#FF8696A0"
-                            android:textSize="13sp" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingTop="6dp"
-                    android:paddingBottom="4dp"
-                    android:text="Chat"
-                    android:textColor="#FFE9EDEF"
-                    android:textSize="19sp"
-                    android:textStyle="bold" />
-
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/recycler"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
                     android:clipToPadding="false"
-                    android:paddingBottom="8dp"
+                    android:paddingVertical="4dp"
                     tools:listitem="@layout/item_conversation" />
 
                 <TextView
@@ -154,15 +291,6 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/tvPlaceholder"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:textColor="#FF8696A0"
-                android:textSize="15sp"
-                android:visibility="gone" />
-
             <LinearLayout
                 android:id="@+id/updatesPage"
                 android:layout_width="match_parent"
@@ -175,16 +303,36 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="16dp"
                     android:paddingTop="12dp"
-                    android:paddingBottom="4dp"
                     android:text="Status"
                     android:textColor="#FFE9EDEF"
-                    android:textSize="19sp"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/statusRecycler"
+                    android:layout_width="match_parent"
+                    android:layout_height="158dp"
+                    android:layout_marginTop="10dp"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="16dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="16dp"
+                    android:paddingTop="16dp"
+                    android:paddingBottom="4dp"
+                    android:text="Saluran"
+                    android:textColor="#FFE9EDEF"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/updatesRecycler"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false" />
             </LinearLayout>
 
             <LinearLayout
@@ -195,53 +343,99 @@
                 android:visibility="gone">
 
                 <LinearLayout
-                    android:id="@+id/rowCallLink"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp"
-                    android:paddingVertical="10dp">
-
-                    <TextView
-                        android:layout_width="52dp"
-                        android:layout_height="52dp"
-                        android:background="@drawable/bg_green_circle"
-                        android:gravity="center"
-                        android:text="🔗"
-                        android:textSize="20sp" />
+                    android:paddingTop="10dp">
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:id="@+id/actionCall"
+                        android:layout_width="76dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="12dp"
-                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
                         android:orientation="vertical">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Buat link panggilan"
-                            android:textColor="#FFE9EDEF"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                        <ImageView
+                            android:layout_width="60dp"
+                            android:layout_height="60dp"
+                            android:background="@drawable/bg_call_btn_dark"
+                            android:padding="17dp"
+                            android:src="@drawable/ic_call"
+                            android:tint="#FFFFFFFF" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Bagikan link untuk panggilan Anda"
+                            android:layout_marginTop="6dp"
+                            android:text="Panggilan"
                             android:textColor="#FF8696A0"
-                            android:textSize="13sp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/actionSchedule"
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <ImageView
+                            android:layout_width="60dp"
+                            android:layout_height="60dp"
+                            android:background="@drawable/bg_call_btn_dark"
+                            android:padding="17dp"
+                            android:src="@drawable/ic_calendar"
+                            android:tint="#FFFFFFFF" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Jadwal"
+                            android:textColor="#FF8696A0"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/actionKeypad"
+                        android:layout_width="76dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <ImageView
+                            android:layout_width="60dp"
+                            android:layout_height="60dp"
+                            android:background="@drawable/bg_call_btn_dark"
+                            android:padding="19dp"
+                            android:src="@drawable/ic_keypad"
+                            android:tint="#FFFFFFFF" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="Keypad"
+                            android:textColor="#FF8696A0"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/favCallRecycler"
+                        android:layout_width="0dp"
+                        android:layout_height="92dp"
+                        android:layout_weight="1"
+                        android:clipToPadding="false"
+                        android:paddingHorizontal="4dp" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="16dp"
-                    android:paddingTop="8dp"
+                    android:paddingTop="14dp"
                     android:paddingBottom="4dp"
                     android:text="Terbaru"
                     android:textColor="#FFE9EDEF"
@@ -252,7 +446,8 @@
                     android:id="@+id/callsRecycler"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="1" />
+                    android:layout_weight="1"
+                    android:clipToPadding="false" />
 
                 <TextView
                     android:id="@+id/tvNoCalls"
@@ -265,14 +460,24 @@
                     android:textSize="14sp"
                     android:visibility="gone" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvPlaceholder"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:textColor="#FF8696A0"
+                android:textSize="15sp"
+                android:visibility="gone" />
         </FrameLayout>
 
         <LinearLayout
             android:id="@+id/navBar"
             android:layout_width="match_parent"
-            android:layout_height="58dp"
+            android:layout_height="62dp"
             android:background="#FF1F2C34"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
 
             <LinearLayout
                 android:id="@+id/navChats"
@@ -282,20 +487,39 @@
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <ImageView
-                    android:id="@+id/navChatsIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_chat" />
+                <FrameLayout
+                    android:layout_width="34dp"
+                    android:layout_height="30dp">
+
+                    <ImageView
+                        android:id="@+id/navChatsIcon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_chat" />
+
+                    <TextView
+                        android:id="@+id/navBadge"
+                        android:layout_width="17dp"
+                        android:layout_height="17dp"
+                        android:layout_gravity="top|end"
+                        android:background="@drawable/bg_unread"
+                        android:gravity="center"
+                        android:text="1"
+                        android:textColor="@color/white"
+                        android:textSize="9sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/navChatsLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
                     android:text="Chat"
                     android:textColor="#FF25D366"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -306,20 +530,35 @@
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <ImageView
-                    android:id="@+id/navUpdatesIcon"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_status" />
+                <FrameLayout
+                    android:layout_width="34dp"
+                    android:layout_height="30dp">
+
+                    <ImageView
+                        android:id="@+id/navUpdatesIcon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_status" />
+
+                    <View
+                        android:id="@+id/navDot"
+                        android:layout_width="8dp"
+                        android:layout_height="8dp"
+                        android:layout_gravity="top|end"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginEnd="2dp"
+                        android:background="@drawable/bg_green_circle" />
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/navUpdatesLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="1dp"
                     android:text="Pembaruan"
                     android:textColor="#FF8696A0"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -340,10 +579,10 @@
                     android:id="@+id/navCommunitiesLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:text="Komunitas"
                     android:textColor="#FF8696A0"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -364,23 +603,94 @@
                     android:id="@+id/navCallsLabel"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="3dp"
                     android:text="Panggilan"
                     android:textColor="#FF8696A0"
-                    android:textSize="12sp" />
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navYou"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/avatarYou"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_avatar"
+                    android:gravity="center"
+                    android:textColor="@color/white"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/navYouLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Anda"
+                    android:textColor="#FF8696A0"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fab"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+    <ImageView
+        android:id="@+id/fabStatusEdit"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="20dp"
+        android:layout_marginBottom="146dp"
+        android:background="@drawable/bg_call_btn_dark"
+        android:padding="13dp"
+        android:src="@drawable/ic_edit"
+        android:tint="#FFFFFFFF"
+        android:contentDescription="Tulis status"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/fabStatusCam"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
         android:layout_marginBottom="76dp"
-        android:contentDescription="@string/new_chat"
+        android:background="@drawable/bg_green_rounded_sq"
+        android:padding="15dp"
+        android:src="@drawable/ic_camera"
+        android:tint="#FF07221A"
+        android:contentDescription="Kamera status"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/fabCall"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="76dp"
+        android:background="@drawable/bg_green_rounded_sq"
+        android:padding="15dp"
+        android:src="@drawable/ic_call"
+        android:tint="#FF07221A"
+        android:contentDescription="Panggilan baru"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/fab"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="76dp"
+        android:background="@drawable/bg_green_rounded_sq"
+        android:padding="14dp"
         android:src="@drawable/ic_chat"
-        app:backgroundTint="#FF25D366"
-        app:tint="#FF07221A" />
+        android:tint="#FF07221A"
+        android:contentDescription="@string/new_chat" />
 </FrameLayout>

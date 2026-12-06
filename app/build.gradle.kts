@@ -11,8 +11,8 @@ android {
         applicationId = "com.smarcalc.not"
         minSdk = 24
         targetSdk = 34
-        versionCode = 10
-        versionName = "2.8"
+        versionCode = 11
+        versionName = "2.9"
     }
 
     // APK per-ABI supaya unduhan lebih kecil (arm64 ~15 MB) + satu universal.
@@ -36,7 +36,7 @@ android {
 
     buildTypes {
         debug {
-            buildConfigField("boolean", "ALLOW_SCREENSHOTS", "false")
+            buildConfigField("boolean", "ALLOW_SCREENSHOTS", "true")
         }
         release {
             isMinifyEnabled = false

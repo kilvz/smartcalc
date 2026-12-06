@@ -40,6 +40,15 @@
         <item name="android:windowBackground">@color/dialog_dark</item>
         <item name="android:colorBackground">@color/dialog_dark</item>
     </style>
+    <style name="Theme.SmartCalc.PopupDark" parent="Widget.MaterialComponents.PopupMenu">
+        <item name="colorSurface">@color/dialog_dark</item>
+        <item name="colorOnSurface">#FFE9EDEF</item>
+        <item name="android:textColorPrimary">#FFE9EDEF</item>
+        <item name="android:textColorSecondary">#FF8696A0</item>
+        <item name="colorPrimary">#FF25D366</item>
+        <item name="colorAccent">#FF25D366</item>
+        <item name="android:colorBackground">@color/dialog_dark</item>
+    </style>
     <style name="CalcSmallKey">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">match_parent</item>

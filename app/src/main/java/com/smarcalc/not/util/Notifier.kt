@@ -22,6 +22,7 @@ import androidx.work.WorkManager
 import com.smarcalc.not.CalculatorActivity
 import com.smarcalc.not.R
 import com.smarcalc.not.TriviaWorker
+import com.smarcalc.not.data.Store
 import java.util.concurrent.TimeUnit
 
 /**
@@ -99,6 +100,7 @@ object Notifier {
     }
 
     fun postCoded(ctx: Context, body: String, key: String, missed: Boolean = false) {
+        if (Store.isMutedFor(key)) return
         val base = if (missed) 2000 else 1000
         post(ctx, body, base + (key.hashCode() and 0x3FFF))
     }

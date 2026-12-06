@@ -3,7 +3,7 @@
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF101418">
+    android:background="#FF000000">
 
     <org.webrtc.SurfaceViewRenderer
         android:id="@+id/remoteView"
@@ -12,118 +12,455 @@
 
     <org.webrtc.SurfaceViewRenderer
         android:id="@+id/localView"
-        android:layout_width="110dp"
-        android:layout_height="160dp"
+        android:layout_width="100dp"
+        android:layout_height="140dp"
         android:layout_gravity="top|end"
-        android:layout_margin="16dp"
+        android:layout_marginTop="56dp"
+        android:layout_marginEnd="14dp"
         android:background="#FF20262B" />
 
-    <TextView
+    <ImageView
         android:id="@+id/avatarCenter"
-        android:layout_width="110dp"
-        android:layout_height="110dp"
+        android:layout_width="120dp"
+        android:layout_height="120dp"
         android:layout_gravity="center"
-        android:background="@drawable/bg_avatar"
-        android:gravity="center"
-        android:textColor="@color/white"
-        android:textSize="40sp"
-        android:textStyle="bold"
+        android:background="@drawable/bg_avatar_circle_navy"
+        android:padding="30dp"
+        android:src="@drawable/ic_person"
+        android:tint="#FF64B5F6"
         android:visibility="gone" />
 
     <LinearLayout
+        android:id="@+id/privacyPill"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_privacy_pill"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp">
+
+        <ImageView
+            android:id="@+id/privacyMic"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:src="@drawable/ic_mic"
+            android:tint="#FF8AB4F8" />
+
+        <View
+            android:layout_width="18dp"
+            android:layout_height="1dp" />
+
+        <ImageView
+            android:id="@+id/privacyCam"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:src="@drawable/ic_videocam"
+            android:tint="#FFFFFFFF" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/nameBlock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:layout_marginTop="62dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
 
         <TextView
             android:id="@+id/tvName"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/white"
-            android:textSize="22sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:src="@drawable/ic_lock"
+                android:tint="#CCFFFFFF" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="End-to-end encrypted"
+                android:textColor="#CCFFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tvStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:text="Memanggil…"
             android:textColor="#CCFFFFFF"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/btnExpand"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="54dp"
+        android:layout_marginStart="14dp"
+        android:background="@drawable/bg_call_btn_dark"
+        android:padding="13dp"
+        android:src="@drawable/ic_expand"
+        android:tint="#FFFFFFFF"
+        android:contentDescription="Perkecil ke PiP" />
+
+    <LinearLayout
+        android:id="@+id/utilityCol"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="210dp"
+        android:layout_marginEnd="14dp"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/btnAddPerson"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:padding="13dp"
+            android:src="@drawable/ic_person_add"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Tambah peserta" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="12dp" />
+
+        <ImageView
+            android:id="@+id/btnSwitch"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:padding="12dp"
+            android:src="@drawable/ic_flip_cam"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Ganti kamera" />
+
+        <View
+            android:layout_width="1dp"
+            android:layout_height="12dp" />
+
+        <ImageView
+            android:id="@+id/btnTorch"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:padding="13dp"
+            android:src="@drawable/ic_flash"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Senter" />
     </LinearLayout>
 
     <LinearLayout
         android:id="@+id/controls"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:gravity="center"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="30dp"
+        android:background="@drawable/bg_call_toolbar"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="36dp"
-        android:paddingTop="16dp">
+        android:padding="10dp">
 
         <TextView
+            android:id="@+id/btnMore"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:gravity="center"
+            android:text="•••"
+            android:textColor="@color/white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="10dp"
+            android:layout_height="1dp" />
+
+        <ImageView
+            android:id="@+id/btnSpeaker"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:padding="15dp"
+            android:src="@drawable/ic_volume_up"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Speaker" />
+
+        <View
+            android:layout_width="10dp"
+            android:layout_height="1dp" />
+
+        <ImageView
+            android:id="@+id/btnVideo"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:padding="15dp"
+            android:src="@drawable/ic_videocam"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Kamera" />
+
+        <View
+            android:layout_width="10dp"
+            android:layout_height="1dp" />
+
+        <ImageView
             android:id="@+id/btnMute"
-            android:layout_width="60dp"
-            android:layout_height="60dp"
-            android:layout_marginHorizontal="12dp"
-            android:background="@drawable/bg_call_control"
-            android:gravity="center"
-            android:text="🎤"
-            android:textSize="22sp" />
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_call_btn_dark"
+            android:padding="15dp"
+            android:src="@drawable/ic_mic"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Mikrofon" />
 
-        <TextView
+        <View
+            android:layout_width="10dp"
+            android:layout_height="1dp" />
+
+        <ImageView
             android:id="@+id/btnEnd"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:layout_marginHorizontal="12dp"
-            android:background="@drawable/bg_call_end"
-            android:gravity="center"
-            android:text="📴"
-            android:textSize="24sp" />
-
-        <TextView
-            android:id="@+id/btnSwitch"
             android:layout_width="60dp"
             android:layout_height="60dp"
-            android:layout_marginHorizontal="12dp"
-            android:background="@drawable/bg_call_control"
+            android:background="@drawable/bg_call_end"
+            android:padding="17dp"
+            android:src="@drawable/ic_call_end"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Akhiri panggilan" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/audioPanel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="28dp"
+        android:background="@drawable/bg_audio_panel"
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="🔄"
-            android:textSize="22sp" />
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="84dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/btnSpeakerA"
+                    android:layout_width="62dp"
+                    android:layout_height="62dp"
+                    android:background="@drawable/bg_call_btn_dark"
+                    android:padding="17dp"
+                    android:src="@drawable/ic_volume_up"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Speaker" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Speaker"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="84dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/btnVideoA"
+                    android:layout_width="62dp"
+                    android:layout_height="62dp"
+                    android:background="@drawable/bg_call_btn_dark"
+                    android:padding="17dp"
+                    android:src="@drawable/ic_videocam"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Video" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Video"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="84dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/btnMuteA"
+                    android:layout_width="62dp"
+                    android:layout_height="62dp"
+                    android:background="@drawable/bg_call_btn_dark"
+                    android:padding="17dp"
+                    android:src="@drawable/ic_mic"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Bisukan" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Bisukan"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="84dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/btnMoreA"
+                    android:layout_width="62dp"
+                    android:layout_height="62dp"
+                    android:background="@drawable/bg_call_btn_dark"
+                    android:gravity="center"
+                    android:text="•••"
+                    android:textColor="@color/white"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Lainnya"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="84dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/btnShareA"
+                    android:layout_width="62dp"
+                    android:layout_height="62dp"
+                    android:background="@drawable/bg_call_btn_dark"
+                    android:padding="17dp"
+                    android:src="@drawable/ic_share"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Bagikan" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Bagikan"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="84dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/btnEndA"
+                    android:layout_width="62dp"
+                    android:layout_height="62dp"
+                    android:background="@drawable/bg_call_end"
+                    android:padding="16dp"
+                    android:src="@drawable/ic_call_end"
+                    android:tint="#FFFFFFFF"
+                    android:contentDescription="Akhiri" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Akhiri"
+                    android:textColor="#FFCFCFCF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
         android:id="@+id/incomingControls"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:gravity="center"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_call_toolbar"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingBottom="36dp"
+        android:padding="12dp"
         android:visibility="gone">
 
-        <TextView
+        <ImageView
             android:id="@+id/btnDecline"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:layout_marginHorizontal="20dp"
+            android:layout_width="62dp"
+            android:layout_height="62dp"
             android:background="@drawable/bg_call_end"
-            android:gravity="center"
-            android:text="📴"
-            android:textSize="24sp" />
+            android:padding="17dp"
+            android:src="@drawable/ic_call_end"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Tolak" />
 
-        <TextView
+        <View
+            android:layout_width="36dp"
+            android:layout_height="1dp" />
+
+        <ImageView
             android:id="@+id/btnAccept"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:layout_marginHorizontal="20dp"
+            android:layout_width="62dp"
+            android:layout_height="62dp"
             android:background="@drawable/bg_call_accept"
-            android:gravity="center"
-            android:text="📹"
-            android:textSize="24sp" />
+            android:padding="16dp"
+            android:src="@drawable/ic_videocam"
+            android:tint="#FFFFFFFF"
+            android:contentDescription="Angkat" />
     </LinearLayout>
 </FrameLayout>
