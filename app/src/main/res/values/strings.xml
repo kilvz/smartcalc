@@ -65,4 +65,10 @@
     <string name="new_community">Komunitas baru</string>
     <string name="add_contact">Tambah Kontak</string>
     <string name="no_communities">Belum ada komunitas</string>
+    <string name="ob_title">Masukkan Nomor HP</string>
+    <string name="ob_subtitle">Sichat akan memverifikasi nomor HP Anda. Perubahan operator dapat dikenakan biaya.</string>
+    <string name="ob_password_hint">Password tambahan (opsional, min. 6)</string>
+    <string name="ob_pin_hint">PIN 4-8 angka (untuk buka chat)</string>
+    <string name="ob_note">PIN 4–8 angka dipakai membuka chat. Password tambahan opsional: hanya jadi kunci pemulihan saat reset akun. Semua dikirim sebagai hash SHA-256, bukan teks asli.</string>
+    <string name="ob_next">Lanjut</string>
 </resources>

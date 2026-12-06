@@ -24,7 +24,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="Masukkan Nomor HP"
+                android:text="@string/ob_title"
                 android:textColor="#FFE9EDEF"
                 android:textSize="26sp"
                 android:textStyle="bold" />
@@ -35,7 +35,7 @@
                 android:layout_marginTop="14dp"
                 android:gravity="center"
                 android:lineSpacingExtra="3dp"
-                android:text="Sichat akan memverifikasi nomor HP Anda. Perubahan operator dapat dikenakan biaya."
+                android:text="@string/ob_subtitle"
                 android:textColor="#FF8696A0"
                 android:textSize="14sp" />
 
@@ -102,7 +102,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="26dp"
                 android:background="@null"
-                android:hint="Password tambahan (opsional, min. 6)"
+                android:hint="@string/ob_password_hint"
                 android:inputType="textPassword"
                 android:paddingVertical="10dp"
                 android:textColor="#FFE9EDEF"
@@ -120,7 +120,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="26dp"
                 android:background="@null"
-                android:hint="PIN 4-8 angka (untuk buka chat)"
+                android:hint="@string/ob_pin_hint"
                 android:inputType="numberPassword"
                 android:maxLength="8"
                 android:paddingVertical="10dp"
@@ -147,7 +147,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:lineSpacingExtra="2dp"
-                android:text="PIN 4–8 angka dipakai membuka chat. Password tambahan opsional: hanya jadi kunci pemulihan saat reset akun. Semua dikirim sebagai hash SHA-256, bukan teks asli."
+                android:text="@string/ob_note"
                 android:textColor="#FF667781"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -159,11 +159,37 @@
         android:layout_height="56dp"
         android:layout_margin="24dp"
         android:background="@drawable/bg_next_button"
-        app:backgroundTint="#FF25D366"
+        app:backgroundTint="#FF00A884"
         android:stateListAnimator="@null"
-        android:text="Lanjut"
+        android:text="@string/ob_next"
         android:textAllCaps="false"
         android:textColor="#FF07221A"
         android:textSize="17sp"
         android:textStyle="bold" />
+        <LinearLayout
+            android:id="@+id/rowLanguage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="20dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:src="@drawable/ic_globe"
+                android:tint="#FF8696A0" />
+
+            <TextView
+                android:id="@+id/tvOnboardLang"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Bahasa Indonesia"
+                android:textColor="#FF8696A0"
+                android:textSize="14sp" />
+        </LinearLayout>
 </LinearLayout>

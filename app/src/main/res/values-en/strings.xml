@@ -65,4 +65,10 @@
     <string name="new_community">New community</string>
     <string name="add_contact">Add contact</string>
     <string name="no_communities">No communities yet</string>
+    <string name="ob_title">Enter your phone number</string>
+    <string name="ob_subtitle">Sichat will verify your phone number. Carrier charges may apply.</string>
+    <string name="ob_password_hint">Additional password (optional, min. 6)</string>
+    <string name="ob_pin_hint">PIN 4-8 digits (to open chat)</string>
+    <string name="ob_note">Your 4-8 digit PIN opens the chat. The optional password is only a recovery key if you reset your account. Everything is sent as a SHA-256 hash, never in plain text.</string>
+    <string name="ob_next">Continue</string>
 </resources>

@@ -463,31 +463,31 @@ class ConversationActivity : BaseActivity() {
         }
         val rows = listOf(
             listOf(
-                Triple("🖼", "Galeri") { pickMedia.launch(arrayOf("image/*", "video/*")) },
-                Triple("📷", "Kamera") {
+                Triple("📄", if (Store.resolvedLanguage() == "en") "Document" else "Dokumen") { pickDoc.launch(arrayOf("*/*")) },
+                Triple("📷", if (Store.resolvedLanguage() == "en") "Camera" else "Kamera") {
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                         launchCameraCapture()
                     } else camPermission.launch(Manifest.permission.CAMERA)
                 },
-                Triple("📍", "Lokasi") {
+                Triple("🖼", if (Store.resolvedLanguage() == "en") "Gallery" else "Galeri") { pickMedia.launch(arrayOf("image/*", "video/*")) },
+                Triple("📍", if (Store.resolvedLanguage() == "en") "Location" else "Lokasi") {
                     locationResult.launch(
                         Intent(this, LocationActivity::class.java).putExtra(LocationActivity.EXTRA_PHONE, contact.phone)
                     )
-                },
-                Triple("👤", "Kontak") {
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                        launchContactPicker()
-                    } else contactPermission.launch(Manifest.permission.READ_CONTACTS)
                 }
             ),
             listOf(
-                Triple("📄", "Dokumen") { pickDoc.launch(arrayOf("*/*")) },
-                Triple("📊", "Polling") { pollResult.launch(Intent(this, PollComposerActivity::class.java)) },
-                Triple("📅", "Acara") { eventResult.launch(Intent(this, EventComposerActivity::class.java)) }
+                Triple("👤", if (Store.resolvedLanguage() == "en") "Contact" else "Kontak") {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                        launchContactPicker()
+                    } else contactPermission.launch(Manifest.permission.READ_CONTACTS)
+                },
+                Triple("📊", if (Store.resolvedLanguage() == "en") "Poll" else "Polling") { pollResult.launch(Intent(this, PollComposerActivity::class.java)) },
+                Triple("📅", if (Store.resolvedLanguage() == "en") "Event" else "Acara") { eventResult.launch(Intent(this, EventComposerActivity::class.java)) },
+                Triple("🗂", "Files") { filesResult.launch(Intent(this, FilesActivity::class.java)) }
             ),
             listOf(
-                Triple("🗂", "Files") { filesResult.launch(Intent(this, FilesActivity::class.java)) },
-                Triple("😊", "Stiker") { showPicker("sticker") }
+                Triple("😊", if (Store.resolvedLanguage() == "en") "Stickers" else "Stiker") { showPicker("sticker") }
             )
         )
         for (rowItems in rows) {
@@ -1614,25 +1614,25 @@ class ConversationActivity : BaseActivity() {
     }
 
     private fun showMoreMenu() {
+        fun trL(idText: String, enText: String): String =
+            if (Store.resolvedLanguage() == "en") enText else idText
         val popup = android.widget.PopupMenu(androidx.appcompat.view.ContextThemeWrapper(this, R.style.Theme_SmartCalc_PopupDark), b.btnMore)
-        popup.menu.add(0, 1, 0, "Grup baru")
-        popup.menu.add(0, 2, 1, "Lihat kontak")
-        popup.menu.add(0, 3, 2, "Cari")
-        popup.menu.add(0, 4, 3, "Media, tautan, dan dok")
-        popup.menu.add(0, 5, 4, if (Store.isMuted(contact.id)) "Nyatakan notifikasi" else "Bisukan notifikasi")
-        popup.menu.add(0, 6, 5, "Pesan sementara")
-        popup.menu.add(0, 7, 6, "Tema chat")
-        popup.menu.add(0, 9, 7, if (Store.isLocked(contact.id)) "Buka kunci chat" else "Kunci chat")
-        val other = popup.menu.addSubMenu(0, 8, 7, "Lainnya")
-        other.add(0, 101, 0, "Laporkan")
-        other.add(0, 102, 1, if (Store.isBlocked(contact.id)) "Buka blokir" else "Blokir")
-        other.add(0, 103, 2, "Bersihkan chat")
-        other.add(0, 104, 3, "Ekspor chat")
-        other.add(0, 105, 4, "Tambah pintasan")
-        other.add(0, 106, 5, "Tambahkan ke Daftar")
+        popup.menu.add(0, 2, 0, trL("Lihat kontak", "View contact"))
+        popup.menu.add(0, 3, 1, trL("Cari", "Search"))
+        popup.menu.add(0, 4, 2, trL("Media, tautan, dan dok", "Media, links and docs"))
+        popup.menu.add(0, 5, 3, if (Store.isMuted(contact.id)) trL("Nyatakan notifikasi", "Unmute notifications") else trL("Bisukan notifikasi", "Mute notifications"))
+        popup.menu.add(0, 6, 4, trL("Pesan sementara", "Disappearing messages"))
+        popup.menu.add(0, 7, 5, trL("Tema chat", "Chat theme"))
+        popup.menu.add(0, 9, 6, if (Store.isLocked(contact.id)) trL("Buka kunci chat", "Unlock chat") else trL("Kunci chat", "Lock chat"))
+        val other = popup.menu.addSubMenu(0, 8, 6, trL("Lainnya", "More"))
+        other.add(0, 101, 0, trL("Laporkan", "Report"))
+        other.add(0, 102, 1, if (Store.isBlocked(contact.id)) trL("Buka blokir", "Unblock") else trL("Blokir", "Block"))
+        other.add(0, 103, 2, trL("Bersihkan chat", "Clear chat"))
+        other.add(0, 104, 3, trL("Ekspor chat", "Export chat"))
+        other.add(0, 105, 4, trL("Tambah pintasan", "Add shortcut"))
+        other.add(0, 106, 5, trL("Tambahkan ke Daftar", "Add to list"))
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
-                1 -> { Nav.open(this, Intent(this, NewChatActivity::class.java)); true }
                 2 -> { showContactInfo(); true }
                 3 -> { Nav.open(this, Intent(this, SearchActivity::class.java)); true }
                 4 -> { showMediaList(); true }

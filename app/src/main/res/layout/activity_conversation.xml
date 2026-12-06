@@ -153,13 +153,16 @@
             android:textColor="#FFFFFFFF"
             android:textSize="22sp" />
 
-        <TextView
+        <ImageView
             android:id="@+id/btnSelDelete"
             android:layout_width="44dp"
             android:layout_height="44dp"
-            android:gravity="center"
-            android:text="🗑"
-            android:textSize="20sp" />
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="Hapus"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_trash"
+            android:tint="#FFFFFFFF" />
 
         <TextView
             android:id="@+id/btnSelCopy"
@@ -262,7 +265,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:background="@drawable/bg_done_pill"
+            android:background="@drawable/bg_reaction_bar_dark"
             android:elevation="8dp"
             android:orientation="horizontal"
             android:paddingHorizontal="12dp"
@@ -439,13 +442,16 @@
             android:textColor="#FF8696A0"
             android:textSize="12sp" />
 
-        <TextView
+        <ImageView
             android:id="@+id/btnVoiceCancel"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:gravity="center"
-            android:text="🗑"
-            android:textSize="20sp" />
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="Hapus"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_trash"
+            android:tint="#FFFFFFFF" />
 
         <TextView
             android:id="@+id/btnVoiceSend"

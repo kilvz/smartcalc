@@ -28,6 +28,26 @@ class OnboardingActivity : BaseActivity() {
         window.navigationBarColor = 0xFF0B141A.toInt()
 
         b.btnNext.setOnClickListener { submit() }
+        b.tvOnboardLang.text = if (Store.resolvedLanguage() == "en") "English" else "Bahasa Indonesia"
+        b.rowLanguage.setOnClickListener {
+            val options = arrayOf("Bahasa Indonesia", "English")
+            val checked = if (Store.resolvedLanguage() == "en") 1 else 0
+            Dialogs.builder(this)
+                .setTitle("Bahasa aplikasi")
+                .setSingleChoiceItems(options, checked) { d, which ->
+                    d.dismiss()
+                    val code = if (which == 1) "en" else "id"
+                    if (Store.appLanguage != code) {
+                        Store.appLanguage = code
+                        Store.save()
+                        androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(
+                            androidx.core.os.LocaleListCompat.create(java.util.Locale.forLanguageTag(code))
+                        )
+                    }
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
     }
 
     private fun submit() {
