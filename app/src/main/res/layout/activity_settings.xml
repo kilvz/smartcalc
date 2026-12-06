@@ -1,10 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FF0B141A"
     android:orientation="vertical">
+
+    <ScrollView
+        android:id="@+id/scrollSettings"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -152,18 +163,6 @@
         </LinearLayout>
     </FrameLayout>
 
-    <ScrollView
-        android:id="@+id/scrollSettings"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingBottom="24dp">
-
                         <LinearLayout
                 android:id="@+id/rowAccount"
                 android:layout_width="match_parent"
@@ -189,14 +188,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Akun"
+                        android:text="@string/set_account"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Keamanan, PIN, kunci aplikasi"
+                        android:text="@string/set_account_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -226,14 +225,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Privasi"
+                        android:text="@string/set_privacy"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Akun diblokir, pesan hilang otomatis"
+                        android:text="@string/set_privacy_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -263,14 +262,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Daftar"
+                        android:text="@string/set_lists"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Kelola orang dan grup"
+                        android:text="@string/set_lists_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -300,14 +299,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Chat"
+                        android:text="@string/chats"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Riwayat chat, backup, versi aplikasi"
+                        android:text="@string/set_chats_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -337,14 +336,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Tampilan"
+                        android:text="@string/set_appearance"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Tema chat, ikon aplikasi, wallpaper"
+                        android:text="@string/set_appearance_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -374,14 +373,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Notifikasi"
+                        android:text="@string/set_notifications"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Nada pesan, grup &amp; panggilan"
+                        android:text="@string/set_notifications_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -411,14 +410,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Penyimpanan dan data"
+                        android:text="@string/set_storage"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Ukuran media per chat"
+                        android:text="@string/set_storage_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -448,19 +447,59 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Aksesibilitas"
+                        android:text="@string/set_accessibility"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Kontras tinggi, animasi"
+                        android:text="@string/set_accessibility_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
-            <LinearLayout
+                        <LinearLayout
+                android:id="@+id/rowBahasa"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="14dp">
+
+                <ImageView
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:src="@drawable/ic_globe"
+                    android:tint="#FF8696A0" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/set_language"
+                        android:textColor="#FFE9EDEF"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:id="@+id/tvLanguageSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Bahasa Indonesia"
+                        android:textColor="#FF8696A0"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+<LinearLayout
                 android:id="@+id/rowHelp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -485,14 +524,14 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bantuan dan masukan"
+                        android:text="@string/set_help"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Pusat bantuan, hubungi kami"
+                        android:text="@string/set_help_sub"
                         android:textColor="#FF8696A0"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -522,7 +561,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Undang teman"
+                        android:text="@string/set_invite"
                         android:textColor="#FFE9EDEF"
                         android:textSize="16sp" />
                 </LinearLayout>
@@ -530,4 +569,73 @@
 
         </LinearLayout>
     </ScrollView>
-</LinearLayout>
+    <FrameLayout
+        android:id="@+id/slimBar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="top"
+        android:alpha="0"
+        android:background="#FF1F2C34">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="10dp">
+
+            <ImageView
+                android:id="@+id/btnBarBack"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_arrow_back"
+                android:tint="#FFFFFFFF"
+                android:contentDescription="Kembali" />
+
+            <TextView
+                android:id="@+id/tvBarName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/btnBarSearch"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_search"
+                android:tint="#FFFFFFFF"
+                android:contentDescription="Cari" />
+
+            <ImageView
+                android:id="@+id/btnBarShare"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_share"
+                android:tint="#FFFFFFFF"
+                android:contentDescription="Bagikan" />
+
+            <ImageView
+                android:id="@+id/btnBarEdit"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:padding="10dp"
+                android:src="@drawable/ic_edit"
+                android:tint="#FFFFFFFF"
+                android:contentDescription="Ubah profil" />
+        </LinearLayout>
+    </FrameLayout>
+
+</FrameLayout>

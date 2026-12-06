@@ -156,6 +156,15 @@ object Store {
     var highContrast: Boolean = false
     var reduceAnim: Boolean = false
     var appIcon: String = "default"
+    var appLanguage: String = "" // "" = ikuti perangkat, "id" | "en" = pilihan eksplisit
+
+    fun resolvedLanguage(): String {
+        if (appLanguage == "en" || appLanguage == "id") return appLanguage
+        val tag = try { androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().get(0)?.language } catch (_: Exception) { null }
+        if (tag == "en") return "en"
+        if (tag == "id" || tag == "in") return "id"
+        return if (java.util.Locale.getDefault().language == "en") "en" else "id"
+    }
     /** Chat yang sudah dibuka kuncinya pada sesi aplikasi berjalan (tidak disimpan). */
     val unlockedSession = mutableSetOf<String>()
 
@@ -354,6 +363,7 @@ object Store {
             highContrast = root.optBoolean("highContrast", false)
             reduceAnim = root.optBoolean("reduceAnim", false)
             appIcon = root.optString("appIcon", "default")
+            appLanguage = root.optString("appLanguage", "").takeIf { it == "en" || it == "id" } ?: ""
             enterSend = root.optBoolean("enterSend", false)
             val us = root.optJSONObject("unread") ?: JSONObject()
             for (key in us.keys()) unread[key] = us.optInt(key, 0)
@@ -532,6 +542,7 @@ object Store {
         root.put("highContrast", highContrast)
         root.put("reduceAnim", reduceAnim)
         root.put("appIcon", appIcon)
+        root.put("appLanguage", appLanguage)
         root.put("enterSend", enterSend)
         val sts = JSONArray()
         for (st in myStatuses) {

@@ -2,13 +2,13 @@ package com.smarcalc.not
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
 import com.smarcalc.not.data.Store
 import com.smarcalc.not.databinding.ActivitySettingsBinding
 import com.smarcalc.not.util.Nav
 import com.smarcalc.not.util.Dialogs
 import com.smarcalc.not.util.Fmt
-import com.smarcalc.not.util.Trivia
 import com.smarcalc.not.util.Ui
 
 class SettingsActivity : BaseActivity() {
@@ -24,6 +24,14 @@ class SettingsActivity : BaseActivity() {
         Ui.applyChat(this, b.root)
 
         b.btnBack.setOnClickListener { Nav.close(this) }
+        b.btnBarBack.setOnClickListener { Nav.close(this) }
+        b.btnBarSearch.setOnClickListener { Nav.open(this, Intent(this, SearchActivity::class.java)) }
+        b.btnBarShare.setOnClickListener { b.btnProfileShare.performClick() }
+        b.btnBarEdit.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "profil")) }
+        b.scrollSettings.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            val threshold = 170 * resources.displayMetrics.density
+            b.slimBar.alpha = (scrollY / threshold).coerceIn(0f, 1f)
+        }
         refreshProfileHeader()
         b.btnProfileSearch.setOnClickListener { Nav.open(this, Intent(this, SearchActivity::class.java)) }
         b.btnProfileShare.setOnClickListener {
@@ -50,6 +58,7 @@ class SettingsActivity : BaseActivity() {
         b.rowLists.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "lists")) }
         b.rowStorage.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "storage")) }
         b.rowAccessibility.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "aksesibilitas")) }
+        b.rowBahasa.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "bahasa")) }
         b.rowHelp.setOnClickListener {
             startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/kilvz/smartcalc/issues")))
         }
@@ -81,8 +90,20 @@ class SettingsActivity : BaseActivity() {
         val handleBase = Store.userName.ifBlank { Store.phone }
             .lowercase().filter { it.isLetterOrDigit() }
         b.tvHandle.text = "@" + handleBase.ifBlank { "smartcalc" }
-        val facts = Trivia.BUILTIN
-        b.tvBubble.text = facts[kotlin.random.Random.nextInt(facts.size)].take(52) + "…"
+        val about = Store.profileFor(Store.phone).about.trim()
+        if (about.isBlank()) {
+            b.tvBubble.visibility = View.GONE
+        } else {
+            b.tvBubble.visibility = View.VISIBLE
+            b.tvBubble.text = about
+        }
+        b.tvBarName.text = name
+        b.tvLanguageSub.text = when {
+            Store.appLanguage == "en" -> "English"
+            Store.appLanguage == "id" -> "Bahasa Indonesia"
+            Store.resolvedLanguage() == "en" -> "English (device's language)"
+            else -> "Bahasa Indonesia (bahasa perangkat)"
+        }
     }
 
 }

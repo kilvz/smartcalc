@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -15,6 +16,8 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import com.smarcalc.not.data.Store
 import com.smarcalc.not.data.Themes
 import com.smarcalc.not.databinding.ActivitySubSettingsBinding
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.net.UpdateManager
 import com.smarcalc.not.util.Crypto
@@ -80,15 +83,16 @@ class SubSettingsActivity : BaseActivity() {
 
         b.btnBack.setOnClickListener { Nav.close(this) }
         b.tvPageTitle.text = when (page) {
-            "akun" -> "Akun"
-            "privasi" -> "Privasi"
-            "notif" -> "Notifikasi"
-            "tema" -> "Tampilan"
-            "chat" -> "Chat"
-            "aksesibilitas" -> "Aksesibilitas"
-            "lists" -> "Daftar"
-            "storage" -> "Penyimpanan dan data"
-            else -> "Profil"
+            "akun" -> tr("Akun", "Account")
+            "privasi" -> tr("Privasi", "Privacy")
+            "notif" -> tr("Notifikasi", "Notifications")
+            "tema" -> tr("Tampilan", "Appearance")
+            "chat" -> tr("Chat", "Chats")
+            "aksesibilitas" -> tr("Aksesibilitas", "Accessibility")
+            "bahasa" -> tr("Bahasa aplikasi", "App language")
+            "lists" -> tr("Daftar", "Lists")
+            "storage" -> tr("Penyimpanan dan data", "Storage and data")
+            else -> tr("Profil", "Profile")
         }
         buildPage()
     }
@@ -102,13 +106,17 @@ class SubSettingsActivity : BaseActivity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    /** Label dua bahasa untuk halaman pengaturan (Indonesia / English). */
+    private fun tr(idText: String, enText: String): String =
+        if (Store.resolvedLanguage() == "en") enText else idText
+
     private fun section(title: String) {
         val tv = TextView(this).apply {
             text = title
-            setTextColor(Color.parseColor("#FF25D366"))
-            textSize = 13f
+            setTextColor(Color.parseColor("#FF8696A0"))
+            textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(20), dp(22), dp(20), dp(6))
+            setPadding(dp(20), dp(24), dp(20), dp(8))
         }
         b.pageRoot.addView(tv)
     }
@@ -116,14 +124,14 @@ class SubSettingsActivity : BaseActivity() {
     private fun row(title: String, sub: String = "", danger: Boolean = false, onClick: (() -> Unit)? = null): LinearLayout {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(14))
+            setPadding(dp(20), dp(12), dp(20), dp(12))
             setBackgroundResource(android.R.drawable.list_selector_background)
             if (onClick != null) setOnClickListener { onClick() }
         }
         val t = TextView(this).apply {
             text = title
-            textSize = 15f
-            setTextColor(if (danger) Color.parseColor("#FFE57373") else Color.parseColor("#FFE9EDEF"))
+            textSize = 16f
+            setTextColor(if (danger) Color.parseColor("#FFF26D6D") else Color.parseColor("#FFE9EDEF"))
         }
         col.addView(t)
         if (sub.isNotBlank()) {
@@ -150,19 +158,23 @@ class SubSettingsActivity : BaseActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         col.addView(TextView(this).apply {
-            text = title; textSize = 15f
+            text = title; textSize = 16f
             setTextColor(Color.parseColor("#FFE9EDEF"))
         })
         if (sub.isNotBlank()) {
             col.addView(TextView(this).apply {
-                text = sub; textSize = 12f
+                text = sub; textSize = 13f
                 setTextColor(Color.parseColor("#FF8696A0"))
                 setPadding(0, dp(2), 0, 0)
             })
         }
         val sw = SwitchMaterial(this).apply {
             isChecked = checked
-            trackTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FF25D366"))
+            trackTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.parseColor("#FF00A884"), Color.parseColor("#FF3B4A54"))
+            )
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnCheckedChangeListener { _, v -> onChange(v) }
         }
         wrap.addView(col)
@@ -175,12 +187,11 @@ class SubSettingsActivity : BaseActivity() {
             this.hint = hint
             setHintTextColor(Color.parseColor("#FF667781"))
             setTextColor(Color.parseColor("#FFE9EDEF"))
-            textSize = 15f
+            textSize = 16f
             setSingleLine(true)
             setText(value)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundResource(R.drawable.bg_input)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(Store.theme.inputBg)
+            setPadding(dp(2), dp(10), dp(2), dp(10))
+            setBackgroundResource(R.drawable.bg_setting_input)
             inputType = when {
                 password && numeric -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -203,15 +214,15 @@ class SubSettingsActivity : BaseActivity() {
             setTextColor(Color.WHITE)
             background = if (danger) {
                 android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(12).toFloat()
+                    cornerRadius = dp(24).toFloat()
                     setColor(Color.parseColor("#FFB3261E"))
                 }
             } else {
-                context.getDrawable(R.drawable.bg_primary_button)
+                context.getDrawable(R.drawable.bg_setting_button)
             }
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
             ).apply { setMargins(dp(20), dp(10), dp(20), dp(6)) }
         }
         b.pageRoot.addView(btn)
@@ -239,6 +250,7 @@ class SubSettingsActivity : BaseActivity() {
             "lists" -> buildLists()
             "storage" -> buildStorage()
             "aksesibilitas" -> buildAccessibility()
+            "bahasa" -> buildBahasa()
             else -> buildProfile()
         }
     }
@@ -284,62 +296,84 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildProfile() {
-        section("Profil")
-        row("Nama tampilan", Store.userName.ifBlank { "(belum diatur)" })
-        row("Nomor terdaftar", Store.phone.ifBlank { "-" })
-        val etName = input("Nama tampilan", Store.userName)
-        actionButton("Simpan nama") {
-            val name = etName.text.toString().trim()
-            if (name.isEmpty()) { toast("Nama tidak boleh kosong"); return@actionButton }
-            if (Store.pinHash.isBlank()) {
-                applyNameLocal(name, "Nama tersimpan di perangkat")
-                return@actionButton
-            }
-            ChatClient.accountRename(Store.phone, Store.pinHash, name) { code, obj ->
-                if (code == 200) {
-                    applyNameLocal(name, "Nama diperbarui")
-                } else if (code == -1) {
-                    applyNameLocal(name, "Nama tersimpan lokal (server tidak terjangkau)")
-                } else {
-                    toast(obj?.optString("error") ?: "Gagal mengganti nama di server")
-                }
+        val curProfile = Store.profileFor(Store.phone)
+        // Avatar besar di tengah — ketuk untuk ganti foto (gaya halaman profil WhatsApp)
+        val avatarBox = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(112), dp(112)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(24)
+                bottomMargin = dp(8)
             }
         }
-        section("Foto & Tentang")
-        val curProfile = Store.profileFor(Store.phone)
         val avatarTv = TextView(this).apply {
             text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
             gravity = Gravity.CENTER
-            textSize = 30f
+            textSize = 40f
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             background = resources.getDrawable(R.drawable.bg_avatar, theme)
-            layoutParams = LinearLayout.LayoutParams(dp(84), dp(84)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(16)
-            }
+            layoutParams = FrameLayout.LayoutParams(dp(112), dp(112))
         }
         Ui.avatarDrawable(this, curProfile.photo)?.let {
             avatarTv.background = it
             avatarTv.text = ""
         }
-        b.pageRoot.addView(avatarTv)
-        actionButton("Ganti foto profil") {
-            pickProfilePhoto.launch(arrayOf("image/*"))
+        val plusBadge = TextView(this).apply {
+            text = "+"
+            gravity = Gravity.CENTER
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#FF07221A"))
+            background = resources.getDrawable(R.drawable.bg_green_circle, theme)
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36), Gravity.BOTTOM or Gravity.END)
         }
-        val etAbout = input("Tentang Anda (maks 140 karakter)", curProfile.about)
-        actionButton("Simpan tentang") {
+        avatarBox.addView(avatarTv)
+        avatarBox.addView(plusBadge)
+        avatarBox.setOnClickListener { pickProfilePhoto.launch(arrayOf("image/*")) }
+        b.pageRoot.addView(avatarBox)
+
+        val etName = input(tr("Nama tampilan", "Display name"), Store.userName)
+        val etAbout = input(tr("Tentang Anda (maks 140 karakter)", "About you (max 140 characters)"), curProfile.about)
+        row(Store.phone.ifBlank { "-" }, tr("Nomor terdaftar", "Registered number"))
+
+        actionButton(tr("Simpan", "Save")) {
+            val name = etName.text.toString().trim()
+            if (name.isEmpty()) {
+                toast(tr("Nama tidak boleh kosong", "Name cannot be empty"))
+                return@actionButton
+            }
             val about = etAbout.text.toString().trim().take(140)
             val cur = Store.profileFor(Store.phone)
             Store.setProfile(Store.phone, cur.photo, about)
             val photoB64 = cur.photo.takeIf { it.isNotBlank() && File(it).exists() }
                 ?.let { MessageCodec.base64File(File(it)) } ?: ""
             ChatClient.updateProfile(photoB64, about)
-            toast("Tentang diperbarui")
-            buildPage()
+            if (name != Store.userName) {
+                if (Store.pinHash.isBlank()) {
+                    Store.userName = name
+                    Store.save()
+                    toast(tr("Profil diperbarui", "Profile updated"))
+                    buildPage()
+                } else {
+                    ChatClient.accountRename(Store.phone, Store.pinHash, name) { code, obj ->
+                        if (code == 200 || code == -1) {
+                            Store.userName = name
+                            Store.save()
+                            toast(tr("Profil diperbarui", "Profile updated"))
+                            buildPage()
+                        } else {
+                            toast(obj?.optString("error") ?: tr("Gagal mengganti nama di server", "Failed to change name on the server"))
+                        }
+                    }
+                }
+            } else {
+                toast(tr("Profil diperbarui", "Profile updated"))
+                buildPage()
+            }
         }
-        section("Bagikan")
-        row("Bagikan profil saya", "Kirim nama & server SmartCalc") {
+
+        section(tr("Bagikan", "Share"))
+        row(tr("Bagikan profil saya", "Share my profile"), tr("Kirim nama & server SmartCalc", "Send name & SmartCalc server")) {
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(
@@ -347,7 +381,7 @@ class SubSettingsActivity : BaseActivity() {
                     "Hubungi saya di SmartCalc: ${Store.userName.ifBlank { Store.phone }} · https://samrtcalc.alwaysdata.net/"
                 )
             }
-            startActivity(Intent.createChooser(send, "Bagikan profil"))
+            startActivity(Intent.createChooser(send, tr("Bagikan profil", "Share profile")))
         }
     }
 
@@ -359,13 +393,13 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildAccount() {
-        section("Nomor terdaftar")
-        row(Store.phone.ifBlank { "-" }, "Dipakai untuk masuk Sichat")
+        section(tr("Nomor terdaftar", "Registered number"))
+        row(Store.phone.ifBlank { "-" }, tr("Dipakai untuk masuk Sichat", "Used to sign in to Sichat"))
 
-        section("Ganti PIN")
-        val etOldPin = input("PIN lama", password = true, numeric = true)
-        val etNewPin = input("PIN baru (4-8 angka)", password = true, numeric = true)
-        actionButton("Ganti PIN") {
+        section(tr("Ganti PIN", "Change PIN"))
+        val etOldPin = input(tr("PIN lama", "Old PIN"), password = true, numeric = true)
+        val etNewPin = input(tr("PIN baru (4-8 angka)", "New PIN (4-8 digits)"), password = true, numeric = true)
+        actionButton(tr("Ganti PIN", "Change PIN")) {
             val oldPin = etOldPin.text.toString().trim()
             val newPin = etNewPin.text.toString().trim()
             if (Crypto.pinHash(Store.phone, oldPin) != Store.pinHash) { toast("PIN lama salah"); return@actionButton }
@@ -381,16 +415,16 @@ class SubSettingsActivity : BaseActivity() {
             }
         }
 
-        section("Kunci aplikasi")
-        row("Kunci sekarang", "Keluar ke kalkulator dan kunci chat") {
+        section(tr("Kunci aplikasi", "App lock"))
+        row(tr("Kunci sekarang", "Lock now"), tr("Keluar ke kalkulator dan kunci chat", "Exit to calculator and lock chats")) {
             ChatClient.disconnect()
             lockToCalculator()
         }
 
-        section("Password pemulihan")
-        val etOldPass = input("Password lama", password = true)
-        val etNewPass = input("Password baru", password = true)
-        actionButton("Ganti password") {
+        section(tr("Password pemulihan", "Recovery password"))
+        val etOldPass = input(tr("Password lama", "Old password"), password = true)
+        val etNewPass = input(tr("Password baru", "New password"), password = true)
+        actionButton(tr("Ganti password", "Change password")) {
             val oldPass = etOldPass.text.toString()
             val newPass = etNewPass.text.toString()
             if (oldPass.isEmpty() || newPass.isEmpty()) { toast("Isi password lama & baru"); return@actionButton }
@@ -406,11 +440,11 @@ class SubSettingsActivity : BaseActivity() {
             }
         }
 
-        section("Ganti nomor HP")
-        val etNewPhone = input("Nomor baru (mis. 0812…)", numeric = true)
-        val etPinPhone = input("PIN saat ini (untuk verifikasi)", password = true, numeric = true)
-        val etPassPhone = input("Password pemulihan lama (opsional)", password = true)
-        actionButton("Ganti nomor") {
+        section(tr("Ganti nomor HP", "Change phone number"))
+        val etNewPhone = input(tr("Nomor baru (mis. 0812…)", "New number (e.g. 0812…)"), numeric = true)
+        val etPinPhone = input(tr("PIN saat ini (untuk verifikasi)", "Current PIN (for verification)"), password = true, numeric = true)
+        val etPassPhone = input(tr("Password pemulihan lama (opsional)", "Old recovery password (optional)"), password = true)
+        actionButton(tr("Ganti nomor", "Change number")) {
             val newPhone = normalizePhone(etNewPhone.text.toString())
             val pinPlain = etPinPhone.text.toString().trim()
             if (!newPhone.matches(Regex("^[1-9][0-9]{6,14}$"))) { toast("Nomor baru tidak valid"); return@actionButton }
@@ -439,8 +473,8 @@ class SubSettingsActivity : BaseActivity() {
                 .show()
         }
 
-        section("Zona bahaya")
-        row("Hapus akun", "Menghapus akun, pesan server & pertemanan", danger = true) {
+        section(tr("Zona bahaya", "Danger zone"))
+        row(tr("Hapus akun", "Delete account"), tr("Menghapus akun, pesan server & pertemanan", "Deletes account, server messages & friendships"), danger = true) {
             val etPin = EditText(this).apply {
                 hint = "PIN Anda"
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -474,7 +508,7 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildPrivacy() {
-        section("Pesan hilang otomatis (bawaan)")
+        section(tr("Pesan hilang otomatis (bawaan)", "Disappearing messages (default)"))
         val ttlLabel = ttlLabels[ttlValues.indexOf(Store.secretTtlMs).let { if (it < 0) 0 else it }]
         row("Hapus pesan otomatis", ttlLabel) {
             Dialogs.builder(this)
@@ -501,18 +535,18 @@ class SubSettingsActivity : BaseActivity() {
                 .setNegativeButton("Tutup", null)
                 .show()
         }
-        row("Per chat", "Atur dari ikon jam & mata di header chat")
+        row(tr("Per chat", "Per chat"), tr("Atur dari ikon jam & mata di header chat", "Set from the timer & eye icons in the chat header"))
 
-        section("Tanda terima")
-        switchRow("Tanda terima dibaca", "Centang dua biru pada pesan Anda", Store.readReceipts) { v ->
+        section(tr("Tanda terima", "Read receipts"))
+        switchRow(tr("Tanda terima dibaca", "Read receipt"), tr("Centang dua biru pada pesan Anda", "Blue ticks on your messages"), Store.readReceipts) { v ->
             Store.readReceipts = v; Store.save()
         }
 
-        section("Chat diblokir")
+        section(tr("Chat diblokir", "Blocked chats"))
         val blockedIds = Store.allContacts().filter { Store.isBlocked(it.id) }
         // Blokir juga bisa tersimpan sebagai nomor langsung.
         if (blockedIds.isEmpty() && Store.allContacts().none { Store.isBlockedFor(it.phone) }) {
-            row("Tidak ada kontak diblokir", "")
+            row(tr("Tidak ada kontak diblokir", "No blocked contacts"), "")
         }
         for (c in blockedIds) {
             row(c.name, c.phone.ifBlank { c.id }) {
@@ -531,12 +565,12 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildNotif() {
-        section("Notifikasi SmartCalc")
+        section(tr("Notifikasi SmartCalc", "SmartCalc notifications"))
         row(
             "Saluran notifikasi",
             "Bunyi & getar mengikuti setelan Android (channel smartcalc_v2)"
         )
-        actionButton("Buka pengaturan notifikasi Android") {
+        actionButton(tr("Buka pengaturan notifikasi Android", "Open Android notification settings")) {
             try {
                 val intent = Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
                     putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
@@ -556,10 +590,10 @@ class SubSettingsActivity : BaseActivity() {
                 }
             }
         }
-        section("Chat dibisukan")
+        section(tr("Chat dibisukan", "Muted chats"))
         val mutedChats = Store.allContacts().filter { Store.isMuted(it.id) }
         if (mutedChats.isEmpty()) {
-            row("Tidak ada chat dibisukan", "")
+            row(tr("Tidak ada chat dibisukan", "No muted chats"), "")
         }
         for (c in mutedChats) {
             row(c.name, "Ketuk untuk menyalakan notifikasi lagi") {
@@ -571,12 +605,12 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildTheme() {
-        section("Tema chat")
+        section(tr("Tema chat", "Chat theme"))
         for (t in Themes.ALL) {
             val selected = t.id == Store.themeId
             row(
                 t.label,
-                if (selected) "Dipakai ✓" else ""
+                if (selected) tr("Dipakai ✓", "In use ✓") else ""
             ) {
                 Store.themeId = t.id
                 Store.save()
@@ -584,36 +618,36 @@ class SubSettingsActivity : BaseActivity() {
                 buildPage()
             }
         }
-        section("Wallpaper chat")
+        section(tr("Wallpaper chat", "Chat wallpaper"))
         row(
             "Pilih dari galeri",
             if (Store.wallpaperPath.isBlank()) "Wallpaper bawaan" else "Wallpaper kustom terpasang"
         ) {
             pickWallpaper.launch(arrayOf("image/*"))
         }
-        row("Wallpaper bawaan", "Hapus wallpaper kustom") {
+        row(tr("Wallpaper bawaan", "Default wallpaper"), tr("Hapus wallpaper kustom", "Remove custom wallpaper")) {
             Store.wallpaperPath = ""
             Store.save()
             Ui.applyChat(this, b.root)
             toast("Wallpaper bawaan dipakai")
             buildPage()
         }
-        section("Ikon aplikasi")
+        section(tr("Ikon aplikasi", "App icon"))
         val iconChoices = listOf(
             "default" to "Kalkulator (bawaan)",
             "chat" to "Chat hijau",
             "dark" to "Gelap"
         )
         for ((key, label) in iconChoices) {
-            row(label, if (Store.appIcon == key) "Dipakai ✓" else "") {
+            row(label, if (Store.appIcon == key) tr("Dipakai ✓", "In use ✓") else "") {
                 applyAppIcon(key)
                 buildPage()
             }
         }
-        section("Ukuran font")
+        section(tr("Ukuran font", "Font size"))
         val sizes = listOf("Kecil", "Normal", "Besar")
         for ((idx, label) in sizes.withIndex()) {
-            row(label, if (Store.fontSizeMode == idx) "Dipakai ✓" else "") {
+            row(label, if (Store.fontSizeMode == idx) tr("Dipakai ✓", "In use ✓") else "") {
                 Store.fontSizeMode = idx
                 Store.save()
                 toast("Ukuran font: $label")
@@ -624,40 +658,57 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildAccessibility() {
-        section("Aksesibilitas")
-        switchRow("Kontras tinggi", "Teks lebih terang dan terbaca", Store.highContrast) { v ->
+        section(tr("Aksesibilitas", "Accessibility"))
+        switchRow(tr("Kontras tinggi", "High contrast"), tr("Teks lebih terang dan terbaca", "Brighter, more readable text"), Store.highContrast) { v ->
             Store.highContrast = v
             Store.save()
             Ui.applyChat(this, b.root)
             toast(if (v) "Kontras tinggi aktif" else "Kontras tinggi nonaktif")
         }
-        switchRow("Kurangi animasi", "Nonaktifkan animasi pesan masuk", Store.reduceAnim) { v ->
+        switchRow(tr("Kurangi animasi", "Reduce animations"), tr("Nonaktifkan animasi pesan masuk", "Disable incoming message animations"), Store.reduceAnim) { v ->
             Store.reduceAnim = v
             Store.save()
             toast(if (v) "Animasi pesan dikurangi" else "Animasi pesan normal")
         }
     }
 
+    private fun buildBahasa() {
+        section(tr("Bahasa aplikasi", "App language"))
+        row(tr("Bahasa Indonesia", "Indonesian"), if (Store.resolvedLanguage() != "en") tr("Dipakai ✓", "In use ✓") else "") {
+            setAppLanguage("id")
+        }
+        row("English", if (Store.resolvedLanguage() == "en") tr("Dipakai ✓", "In use ✓") else "") {
+            setAppLanguage("en")
+        }
+    }
+
+    private fun setAppLanguage(code: String) {
+        if (Store.appLanguage == code) return
+        Store.appLanguage = code
+        Store.save()
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.create(java.util.Locale.forLanguageTag(code)))
+    }
+
     private fun buildLists() {
-        section("Daftar kustom")
+        section(tr("Daftar kustom", "Custom lists"))
         b.pageRoot.addView(TextView(this).apply {
             text = "Daftar yang kamu buat menjadi chip filter di atas tab Chat."
             textSize = 13f
             setTextColor(Color.parseColor("#FF8696A0"))
             setPadding(dp(20), dp(10), dp(20), dp(12))
         })
-        actionButton("+ Buat daftar baru") { showCreateListDialog() }
-        section("Daftar kamu")
-        row("Belum dibaca", "Preset") {
+        actionButton(tr("+ Buat daftar baru", "+ Create new list")) { showCreateListDialog() }
+        section(tr("Daftar kamu", "Your lists"))
+        row(tr("Belum dibaca", "Unread"), tr("Preset", "Preset")) {
             toast("Gunakan chip Belum dibaca di tab Chat")
         }
-        row("Favorit", "Tambah orang atau grup") { showFavoritesEditor() }
-        row("Grup", "Preset") {
+        row(tr("Favorit", "Favorites"), tr("Tambah orang atau grup", "Add people or groups")) { showFavoritesEditor() }
+        row(tr("Grup", "Groups"), tr("Preset", "Preset")) {
             toast("Gunakan chip Grup di tab Chat")
         }
         val customs = Store.customLists()
         if (customs.isEmpty()) {
-            row("Belum ada daftar kustom", "")
+            row(tr("Belum ada daftar kustom", "No custom lists yet"), "")
         }
         for (list in customs) {
             row(list.name, "${list.ids.size} chat") { showListOptions(list.id, list.name) }
@@ -772,7 +823,7 @@ class SubSettingsActivity : BaseActivity() {
     }
 
     private fun buildStorage() {
-        section("Penyimpanan perangkat")
+        section(tr("Penyimpanan perangkat", "Device storage"))
         val mediaSize = dirSize(File(filesDir, "media"))
         val stickerSize = dirSize(File(filesDir, "stickers"))
         val statusSize = dirSize(File(filesDir, "status"))
@@ -783,12 +834,12 @@ class SubSettingsActivity : BaseActivity() {
         row("Status", MessageCodec.formatSize(statusSize))
         row("Profil & wallpaper", MessageCodec.formatSize(profileSize + Store.wallpaperPath.let { if (it.isBlank()) 0L else File(it).length() }))
         row("Cache sementara", MessageCodec.formatSize(cacheSize))
-        actionButton("Bersihkan cache") {
+        actionButton(tr("Bersihkan cache", "Clear cache")) {
             try { cacheDir.deleteRecursively() } catch (_: Exception) {}
             toast("Cache dibersihkan")
             buildPage()
         }
-        section("Per chat (media)")
+        section(tr("Per chat (media)", "Per chat (media)"))
         val perChat = Store.allContacts().map { c ->
             val size = Store.messagesFor(c.id).sumOf { m ->
                 if (m.type in setOf("image", "doc", "audio", "sticker")) File(m.mediaPath).length() else 0L
@@ -796,7 +847,7 @@ class SubSettingsActivity : BaseActivity() {
             c to size
         }.filter { it.second > 0 }.sortedByDescending { it.second }
         if (perChat.isEmpty()) {
-            row("Belum ada media lokal", "")
+            row(tr("Belum ada media lokal", "No local media yet"), "")
         }
         for ((c, size) in perChat) {
             row(c.name, MessageCodec.formatSize(size)) {
@@ -936,31 +987,31 @@ class SubSettingsActivity : BaseActivity() {
 
 
     private fun buildChats() {
-        section("Chat")
-        switchRow("Kirim dengan Enter", "Enter mengirim pesan, bukan baris baru", Store.enterSend) { v ->
+        section(tr("Chat", "Chats"))
+        switchRow(tr("Kirim dengan Enter", "Send with Enter"), tr("Enter mengirim pesan, bukan baris baru", "Enter sends the message instead of a new line"), Store.enterSend) { v ->
             Store.enterSend = v; Store.save()
         }
-        switchRow("Tetap diarsipkan", "Chat yang diarsipkan tetap tersembunyi", Store.keepArchived) { v ->
+        switchRow(tr("Tetap diarsipkan", "Keep archived"), tr("Chat yang diarsipkan tetap tersembunyi", "Archived chats stay hidden"), Store.keepArchived) { v ->
             Store.keepArchived = v; Store.save()
         }
         row("Tampilan", Themes.byId(Store.themeId).label) {
             startActivity(intent(this, "tema"))
         }
-        row("Daftar", "Filter chat kustom") {
+        row(tr("Daftar", "Lists"), tr("Filter chat kustom", "Custom chat filters")) {
             startActivity(intent(this, "lists"))
         }
-        row("Penyimpanan", "Ukuran media per chat") {
+        row(tr("Penyimpanan", "Storage"), tr("Ukuran media per chat", "Media size per chat")) {
             startActivity(intent(this, "storage"))
         }
-        section("Backup")
-        actionButton("Ekspor backup") {
+        section(tr("Backup", "Backup"))
+        actionButton(tr("Ekspor backup", "Export backup")) {
             exportBackupLauncher.launch("smartcalc-backup.zip")
         }
-        actionButton("Pulihkan backup") {
+        actionButton(tr("Pulihkan backup", "Restore backup")) {
             importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
         }
-        section("Data panggilan")
-        row("Hapus semua log panggilan", "${Store.callLogs().size} entri") {
+        section(tr("Data panggilan", "Call data"))
+        row(tr("Hapus semua log panggilan", "Clear all call logs"), if (Store.resolvedLanguage() == "en") "${Store.callLogs().size} entries" else "${Store.callLogs().size} entri") {
             Dialogs.builder(this)
                 .setTitle("Hapus log panggilan")
                 .setMessage("Semua riwayat panggilan dihapus dari perangkat ini.")
@@ -972,12 +1023,12 @@ class SubSettingsActivity : BaseActivity() {
                 .setNegativeButton("Batal", null)
                 .show()
         }
-        section("Versi aplikasi")
+        section(tr("Versi aplikasi", "App version"))
         row(
             "SmartCalc ${BuildConfig.VERSION_NAME}",
             "Build ${BuildConfig.VERSION_CODE} · Android 7.0+"
         )
-        actionButton("Periksa update") {
+        actionButton(tr("Periksa update", "Check for updates")) {
             UpdateManager.check(this, manual = true)
         }
 

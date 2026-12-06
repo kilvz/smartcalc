@@ -21,4 +21,23 @@
     <string name="profile">Profil</string>
     <string name="security">Keamanan</string>
     <string name="connection">Koneksi</string>
+    <string name="set_account">Akun</string>
+    <string name="set_account_sub">Keamanan, PIN, kunci aplikasi</string>
+    <string name="set_privacy">Privasi</string>
+    <string name="set_privacy_sub">Akun diblokir, pesan hilang otomatis</string>
+    <string name="set_lists">Daftar</string>
+    <string name="set_lists_sub">Kelola orang dan grup</string>
+    <string name="set_chats_sub">Riwayat chat, backup, versi aplikasi</string>
+    <string name="set_appearance">Tampilan</string>
+    <string name="set_appearance_sub">Tema chat, ikon aplikasi, wallpaper</string>
+    <string name="set_notifications">Notifikasi</string>
+    <string name="set_notifications_sub">Nada pesan, grup &amp; panggilan</string>
+    <string name="set_storage">Penyimpanan dan data</string>
+    <string name="set_storage_sub">Ukuran media per chat</string>
+    <string name="set_accessibility">Aksesibilitas</string>
+    <string name="set_accessibility_sub">Kontras tinggi, animasi</string>
+    <string name="set_language">Bahasa aplikasi</string>
+    <string name="set_help">Bantuan dan masukan</string>
+    <string name="set_help_sub">Pusat bantuan, hubungi kami</string>
+    <string name="set_invite">Undang teman</string>
 </resources>
