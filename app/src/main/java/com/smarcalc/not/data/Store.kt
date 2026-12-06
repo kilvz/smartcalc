@@ -29,8 +29,15 @@ data class Message(
     val replyId: String = "",
     val replyFrom: String = "",
     val replyText: String = "",
-    val replyType: String = "text"
+    val replyType: String = "text",
+    val deliveredAt: Long = 0L,
+    val readAt: Long = 0L,
+    val senderPhone: String = ""
 )
+
+data class Profile(val photo: String = "", val about: String = "")
+
+data class StatusView(val phone: String, val ts: Long, val emoji: String = "")
 
 data class StatusItem(
     val id: String,
@@ -145,6 +152,12 @@ object Store {
     var keepArchived: Boolean = true
     var fontSizeMode: Int = 1
     var enterSend: Boolean = false
+    var wallpaperPath: String = ""
+    var highContrast: Boolean = false
+    var reduceAnim: Boolean = false
+    var appIcon: String = "default"
+    /** Chat yang sudah dibuka kuncinya pada sesi aplikasi berjalan (tidak disimpan). */
+    val unlockedSession = mutableSetOf<String>()
 
     private val contacts = mutableListOf<Contact>()
     private val messages = mutableMapOf<String, MutableList<Message>>()
@@ -160,6 +173,19 @@ object Store {
     private val myStatuses = mutableListOf<StatusItem>()
     private val otherStatuses = mutableMapOf<String, MutableList<StatusItem>>()
     private val customLists = mutableListOf<CustomList>()
+    private val starred = mutableSetOf<String>()
+    private val reactions = mutableMapOf<String, MutableMap<String, String>>()
+    private val pinnedMsg = mutableMapOf<String, String>()
+    private val lockedChats = mutableSetOf<String>()
+    private val mediaVis = mutableMapOf<String, Boolean>()
+    private val profiles = mutableMapOf<String, Profile>()
+    private val lastSeen = mutableMapOf<String, Long>()
+    private val onlineNow = mutableSetOf<String>()
+    private val statusViews = mutableMapOf<String, MutableList<StatusView>>()
+    private val callFavorites = mutableListOf<String>()
+    private val groupMembers = mutableMapOf<String, List<String>>()
+    private val groupCreators = mutableMapOf<String, String>()
+    private val advancedPrivacy = mutableSetOf<String>()
 
     fun init(ctx: Context) {
         if (loaded) return
@@ -169,7 +195,14 @@ object Store {
         if (contacts.isEmpty()) seed()
     }
 
-    val theme: ChatTheme get() = Themes.byId(themeId)
+    val theme: ChatTheme
+        get() {
+            val base = Themes.byId(themeId)
+            return if (highContrast) base.copy(
+                textPrimary = 0xFFFFFFFF.toInt(),
+                textSecondary = 0xFFC9D4DC.toInt()
+            ) else base
+        }
 
     private fun load() {
         val raw = prefs.getString("state", null) ?: return
@@ -218,6 +251,49 @@ object Store {
             archived.addAll(loadSet("archived"))
             muted.addAll(loadSet("muted"))
             blocked.addAll(loadSet("blocked"))
+            starred.addAll(loadSet("starred"))
+            lockedChats.addAll(loadSet("lockedChats"))
+            advancedPrivacy.addAll(loadSet("advancedPrivacy"))
+            val callFavArr = root.optJSONArray("callFavorites") ?: JSONArray()
+            for (i in 0 until callFavArr.length()) callFavArr.optString(i).takeIf { it.isNotBlank() }?.let { callFavorites.add(it) }
+            val reactObj = root.optJSONObject("reactions") ?: JSONObject()
+            for (mid in reactObj.keys()) {
+                val inner = reactObj.optJSONObject(mid) ?: continue
+                val map = mutableMapOf<String, String>()
+                val ks = inner.keys()
+                while (ks.hasNext()) { val ph = ks.next(); map[ph] = inner.optString(ph) }
+                if (map.isNotEmpty()) reactions[mid] = map
+            }
+            val pinObj = root.optJSONObject("pinnedMsg") ?: JSONObject()
+            for (cid in pinObj.keys()) pinnedMsg[cid] = pinObj.optString(cid)
+            val mvObj = root.optJSONObject("mediaVis") ?: JSONObject()
+            for (cid in mvObj.keys()) mediaVis[cid] = mvObj.optBoolean(cid, false)
+            val profObj = root.optJSONObject("profiles") ?: JSONObject()
+            for (ph in profObj.keys()) {
+                val o = profObj.optJSONObject(ph) ?: continue
+                profiles[ph] = Profile(o.optString("photo", ""), o.optString("about", ""))
+            }
+            val lsObj = root.optJSONObject("lastSeen") ?: JSONObject()
+            for (ph in lsObj.keys()) lastSeen[ph] = lsObj.optLong(ph, 0L)
+            val svObj = root.optJSONObject("statusViews") ?: JSONObject()
+            for (sid in svObj.keys()) {
+                val arr = svObj.optJSONArray(sid) ?: continue
+                val list = mutableListOf<StatusView>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    list.add(StatusView(o.optString("p", ""), o.optLong("ts", 0L), o.optString("e", "")))
+                }
+                if (list.isNotEmpty()) statusViews[sid] = list
+            }
+            val gcObj = root.optJSONObject("groupCreators") ?: JSONObject()
+            for (gid in gcObj.keys()) groupCreators[gid] = gcObj.optString(gid)
+            val gmObj = root.optJSONObject("groupMembers") ?: JSONObject()
+            for (gid in gmObj.keys()) {
+                val arr = gmObj.optJSONArray(gid) ?: continue
+                val list = mutableListOf<String>()
+                for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { list.add(it) }
+                groupMembers[gid] = list
+            }
             val sts = root.optJSONArray("statuses") ?: JSONArray()
             for (i in 0 until sts.length()) {
                 val o = sts.optJSONObject(i) ?: continue
@@ -274,6 +350,10 @@ object Store {
             readReceipts = root.optBoolean("readReceipts", true)
             keepArchived = root.optBoolean("keepArchived", true)
             fontSizeMode = root.optInt("fontSizeMode", 1)
+            wallpaperPath = root.optString("wallpaperPath", "")
+            highContrast = root.optBoolean("highContrast", false)
+            reduceAnim = root.optBoolean("reduceAnim", false)
+            appIcon = root.optString("appIcon", "default")
             enterSend = root.optBoolean("enterSend", false)
             val us = root.optJSONObject("unread") ?: JSONObject()
             for (key in us.keys()) unread[key] = us.optInt(key, 0)
@@ -325,7 +405,10 @@ object Store {
         replyFrom = o.optString("replyFrom", ""),
         replyText = o.optString("replyText", ""),
         replyType = o.optString("type2", "")
-            .ifBlank { o.optString("replyType", "text") }
+            .ifBlank { o.optString("replyType", "text") },
+        deliveredAt = o.optLong("deliveredAt", 0L),
+        readAt = o.optLong("readAt", 0L),
+        senderPhone = o.optString("senderPhone", "")
     )
 
     fun save() {
@@ -371,6 +454,9 @@ object Store {
                         .put("replyFrom", m.replyFrom)
                         .put("replyText", m.replyText)
                         .put("replyType", m.replyType)
+                        .put("deliveredAt", m.deliveredAt)
+                        .put("readAt", m.readAt)
+                        .put("senderPhone", m.senderPhone)
                 )
             }
             ms.put(key, arr)
@@ -403,9 +489,49 @@ object Store {
         root.put("archived", JSONArray(archived.toList()))
         root.put("muted", JSONArray(muted.toList()))
         root.put("blocked", JSONArray(blocked.toList()))
+        root.put("starred", JSONArray(starred.toList()))
+        root.put("lockedChats", JSONArray(lockedChats.toList()))
+        root.put("advancedPrivacy", JSONArray(advancedPrivacy.toList()))
+        root.put("callFavorites", JSONArray(callFavorites.toList()))
+        val reactObj = JSONObject()
+        for ((mid, map) in reactions) {
+            val inner = JSONObject()
+            for ((ph, em) in map) inner.put(ph, em)
+            reactObj.put(mid, inner)
+        }
+        root.put("reactions", reactObj)
+        val pinObj = JSONObject()
+        for ((cid, mid) in pinnedMsg) pinObj.put(cid, mid)
+        root.put("pinnedMsg", pinObj)
+        val mvObj = JSONObject()
+        for ((cid, v) in mediaVis) mvObj.put(cid, v)
+        root.put("mediaVis", mvObj)
+        val profObj = JSONObject()
+        for ((ph, pr) in profiles) profObj.put(ph, JSONObject().put("photo", pr.photo).put("about", pr.about))
+        root.put("profiles", profObj)
+        val lsObj = JSONObject()
+        for ((ph, ts) in lastSeen) lsObj.put(ph, ts)
+        root.put("lastSeen", lsObj)
+        val svObj = JSONObject()
+        for ((sid, list) in statusViews) {
+            val arr = JSONArray()
+            for (v in list) arr.put(JSONObject().put("p", v.phone).put("ts", v.ts).put("e", v.emoji))
+            svObj.put(sid, arr)
+        }
+        root.put("statusViews", svObj)
+        val gmObj = JSONObject()
+        for ((gid, members) in groupMembers) gmObj.put(gid, JSONArray(members))
+        root.put("groupMembers", gmObj)
+        val gcObj = JSONObject()
+        for ((gid, ph) in groupCreators) gcObj.put(gid, ph)
+        root.put("groupCreators", gcObj)
         root.put("readReceipts", readReceipts)
         root.put("keepArchived", keepArchived)
         root.put("fontSizeMode", fontSizeMode)
+        root.put("wallpaperPath", wallpaperPath)
+        root.put("highContrast", highContrast)
+        root.put("reduceAnim", reduceAnim)
+        root.put("appIcon", appIcon)
         root.put("enterSend", enterSend)
         val sts = JSONArray()
         for (st in myStatuses) {
@@ -523,7 +649,10 @@ ttlMs: Long = 0L,
         replyId: String = "",
         replyFrom: String = "",
         replyText: String = "",
-        replyType: String = "text"
+        replyType: String = "text",
+        deliveredAt: Long = 0L,
+        readAt: Long = 0L,
+        senderPhone: String = ""
     ): Message {
         val limit = if (viewLimit > 0) viewLimit else 0
         val m = Message(
@@ -543,7 +672,10 @@ ttlMs: Long = 0L,
             replyId = replyId,
             replyFrom = replyFrom,
             replyText = replyText,
-            replyType = replyType
+            replyType = replyType,
+            deliveredAt = deliveredAt,
+            readAt = readAt,
+            senderPhone = senderPhone
         )
         messages.getOrPut(contactId) { mutableListOf() }.add(m)
         if (markUnread) unread[contactId] = (unread[contactId] ?: 0) + 1
@@ -639,6 +771,17 @@ ttlMs: Long = 0L,
         save()
         return cl
     }
+    fun renameCustomList(listId: String, newName: String) {
+        val idx = customLists.indexOfFirst { it.id == listId }
+        if (idx >= 0) {
+            customLists[idx] = customLists[idx].copy(name = newName)
+            save()
+        }
+    }
+    fun deleteCustomList(listId: String) {
+        customLists.removeAll { it.id == listId }
+        save()
+    }
     fun addToCustomList(listId: String, contactId: String): Boolean {
         val idx = customLists.indexOfFirst { it.id == listId }
         if (idx < 0) return false
@@ -648,6 +791,130 @@ ttlMs: Long = 0L,
         save()
         return true
     }
+
+    // ---------- Fitur lanjutan (reactions/star/pin/lock/profil/grup) ----------
+
+    fun messageById(id: String): Message? =
+        messages.values.firstOrNull { list -> list.any { it.id == id } }?.firstOrNull { it.id == id }
+
+    fun isStarred(id: String): Boolean = starred.contains(id)
+    fun toggleStar(id: String) { if (!starred.add(id)) starred.remove(id); save() }
+    fun starredMessages(): List<Message> {
+        val out = mutableListOf<Message>()
+        for ((_, list) in messages) for (m in list) if (starred.contains(m.id)) out.add(m)
+        return out.sortedByDescending { it.ts }
+    }
+
+    fun reactionsFor(id: String): Map<String, String> = reactions[id]?.toMap() ?: emptyMap()
+    /** Toggle reaksi dari phone; emoji kosong = hapus. Return map terbaru. */
+    fun setReaction(id: String, phone: String, emoji: String): Map<String, String> {
+        val map = reactions.getOrPut(id) { mutableMapOf() }
+        if (emoji.isBlank() || map[phone] == emoji) map.remove(phone) else map[phone] = emoji
+        if (map.isEmpty()) reactions.remove(id)
+        save()
+        return reactionsFor(id)
+    }
+    fun replaceReactions(id: String, map: Map<String, String>) {
+        if (map.isEmpty()) reactions.remove(id) else reactions[id] = map.toMutableMap()
+        save()
+    }
+
+    fun pinnedMsgFor(contactId: String): String = pinnedMsg[contactId] ?: ""
+    fun setPinnedMsg(contactId: String, msgId: String) {
+        if (msgId.isBlank()) pinnedMsg.remove(contactId) else pinnedMsg[contactId] = msgId
+        save()
+    }
+
+    fun isLocked(id: String): Boolean = lockedChats.contains(id)
+    fun setLocked(id: String, v: Boolean) { if (v) lockedChats.add(id) else lockedChats.remove(id); save() }
+
+    fun isMediaVisOn(id: String): Boolean = mediaVis[id] == true
+    fun setMediaVis(id: String, v: Boolean) { mediaVis[id] = v; save() }
+
+    fun isAdvancedPrivacy(id: String): Boolean = advancedPrivacy.contains(id)
+    fun setAdvancedPrivacy(id: String, v: Boolean) { if (v) advancedPrivacy.add(id) else advancedPrivacy.remove(id); save() }
+
+    fun profileFor(phone: String): Profile = profiles[phone] ?: Profile()
+    fun setProfile(phone: String, photo: String, about: String) {
+        profiles[phone] = Profile(photo, about)
+        save()
+    }
+
+    fun setLastSeen(phone: String, ts: Long) { lastSeen[phone] = ts; save() }
+    fun lastSeenFor(phone: String): Long = lastSeen[phone] ?: 0L
+    fun setOnline(phone: String, online: Boolean) { if (online) onlineNow.add(phone) else onlineNow.remove(phone) }
+    fun isOnline(phone: String): Boolean = onlineNow.contains(phone)
+
+    fun addStatusView(statusId: String, phone: String, emoji: String = "") {
+        val list = statusViews.getOrPut(statusId) { mutableListOf() }
+        list.removeAll { it.phone == phone }
+        list.add(StatusView(phone, System.currentTimeMillis(), emoji))
+        save()
+    }
+    fun viewsFor(statusId: String): List<StatusView> = statusViews[statusId]?.toList() ?: emptyList()
+    fun replaceStatusViews(map: Map<String, List<StatusView>>) {
+        statusViews.clear()
+        for ((k, v) in map) if (v.isNotEmpty()) statusViews[k] = v.toMutableList()
+        save()
+    }
+
+    fun callFavorites(): List<String> = callFavorites.toList()
+    fun isCallFavorite(phone: String): Boolean = callFavorites.contains(phone)
+    fun setCallFavorite(phone: String, v: Boolean) {
+        if (v) { if (!callFavorites.contains(phone)) callFavorites.add(phone) } else callFavorites.remove(phone)
+        save()
+    }
+
+    fun groupMembersFor(groupId: String): List<String> = groupMembers[groupId] ?: emptyList()
+    fun setGroupMembers(groupId: String, members: List<String>) {
+        groupMembers[groupId] = members
+        save()
+    }
+    fun isGroup(id: String): Boolean = id.startsWith("g_")
+    fun addGroupContact(id: String, name: String): Contact {
+        contactById(id)?.let { return it }
+        val c = Contact(id, name.ifBlank { "Grup" }, "")
+        contacts.add(c)
+        save()
+        return c
+    }
+    fun renameContact(id: String, newName: String) {
+        val idx = contacts.indexOfFirst { it.id == id }
+        if (idx >= 0 && newName.isNotBlank()) {
+            contacts[idx] = contacts[idx].copy(name = newName)
+            save()
+        }
+    }
+    fun removeContact(id: String) {
+        contacts.removeAll { it.id == id }
+        save()
+    }
+    fun groupCreatorFor(groupId: String): String = groupCreators[groupId] ?: ""
+    fun setGroupCreator(groupId: String, phone: String) {
+        groupCreators[groupId] = phone
+        save()
+    }
+
+    /** Update status pesan (sent/delivered/read) dengan timestamp pertama kali tercapai. */
+    fun applyMessageStatus(id: String, newStatus: String, ts: Long) {
+        val rank = mapOf("sent" to 0, "delivered" to 1, "read" to 2)
+        for ((_, list) in messages) {
+            val idx = list.indexOfFirst { it.id == id }
+            if (idx >= 0) {
+                val m = list[idx]
+                val cur = m.status
+                if ((rank[newStatus] ?: 0) <= (rank[cur] ?: 0)) return
+                list[idx] = m.copy(
+                    status = newStatus,
+                    deliveredAt = if (newStatus == "delivered" || newStatus == "read") (m.deliveredAt.takeIf { it > 0 } ?: ts) else m.deliveredAt,
+                    readAt = if (newStatus == "read") (m.readAt.takeIf { it > 0 } ?: ts) else m.readAt
+                )
+                save()
+                return
+            }
+        }
+    }
+
     fun clearCallLogs() { callLogs.clear(); save() }
 
     fun ttlFor(contactId: String): Long = chatTtl[contactId] ?: secretTtlMs

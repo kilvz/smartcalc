@@ -24,13 +24,15 @@ function loadData() {
       if (!d.friends) d.friends = {};
       if (!d.messages) d.messages = [];
       if (!d.statuses) d.statuses = {};
+      if (!d.groups) d.groups = {};
+      if (!d.statusViews) d.statusViews = {};
       if (!d.accounts) d.accounts = {};
       return d;
     }
   } catch (e) {
     console.error('[data] gagal memuat data.json:', e.message);
   }
-  return { users: {}, friends: {}, messages: [], accounts: {}, statuses: {} };
+  return { users: {}, friends: {}, messages: [], accounts: {}, statuses: {}, groups: {}, statusViews: {} };
 }
 
 function saveData() {
@@ -95,7 +97,25 @@ function publicMessage(m) {
     replyFrom: m.replyFrom || '',
     replyText: m.replyText || '',
     replyType: m.replyType || 'text',
+    reactions: m.reactions || {},
+    deliveredAt: m.deliveredAt || 0,
+    status: m.readAt ? 'read' : (m.deliveredAt ? 'delivered' : 'sent'),
+    readAt: m.readAt || 0,
   };
+}
+
+function recipientsOf(m) {
+  if (m && typeof m.to === 'string' && m.to.startsWith('g_')) {
+    const g = data.groups[m.to];
+    return g ? [...g.members] : recipientsOf(m);
+  }
+  return recipientsOf(m);
+}
+function emitToPhones(phones, event, payload) {
+  for (const p of phones || []) {
+    const s2 = onlineUsers.get(p);
+    if (s2) io.to(s2).emit(event, payload);
+  }
 }
 
 function scheduleExpiry(message) {
@@ -116,7 +136,7 @@ function removeMessage(id) {
   }
   saveData();
   const payload = { id, from: m.from, to: m.to };
-  for (const p of [m.from, m.to]) {
+  for (const p of recipientsOf(m)) {
     const s = onlineUsers.get(p);
     if (s) io.to(s).emit('message-deleted', payload);
   }
@@ -450,10 +470,10 @@ io.on('connection', (socket) => {
     const from = socket.data.phone;
     if (!from) return;
     const to = String(msg.to || '').replace(/[^\d+]/g, '');
-    const allowedTypes = ['text', 'sticker', 'image', 'doc', 'audio', 'location', 'contact', 'poll', 'event', 'call'];
+    const allowedTypes = ['text', 'sticker', 'image', 'doc', 'audio', 'video', 'location', 'contact', 'poll', 'event', 'call'];
     const type = allowedTypes.includes(msg.type) ? msg.type : 'text';
     const text = String(msg.text || '').slice(0, 4000);
-    const dataLimit = (type === 'image' || type === 'doc' || type === 'audio') ? 3500000 : type === 'sticker' ? 700000 : 200000;
+    const dataLimit = type === 'video' ? 8000000 : ((type === 'image' || type === 'doc' || type === 'audio') ? 3500000 : type === 'sticker' ? 700000 : 200000);
     const stickerData = type === 'text' ? '' : String(msg.data || '').slice(0, dataLimit);
     const ttl = Math.max(0, Math.min(Number(msg.ttl) || 0, 7 * 24 * 60 * 60 * 1000));
     const viewLimit = Math.max(0, Math.min(Number(msg.viewLimit) || 0, 99));
@@ -463,8 +483,12 @@ io.on('connection', (socket) => {
     const replyType = msg.replyType === 'sticker' ? 'sticker' : 'text';
     if (!to) return;
     if (type === 'text' && !text) return;
-    if ((type === 'sticker' || type === 'image' || type === 'doc' || type === 'audio') && !stickerData) return;
-    if (!data.users[to]) return;
+    if ((type === 'sticker' || type === 'image' || type === 'doc' || type === 'audio' || type === 'video') && !stickerData) return;
+    const isGroup = to.startsWith('g_');
+    if (isGroup) {
+      const g = data.groups[to];
+      if (!g || !g.members.includes(from)) return;
+    } else if (!data.users[to]) return;
 
     const message = {
       id: crypto.randomUUID(),
@@ -485,14 +509,26 @@ io.on('connection', (socket) => {
       replyText,
       replyType,
     };
+    message.reactions = {};
+    message.deliveredAt = 0;
+    message.readAt = 0;
     data.messages.push(message);
     saveData();
     scheduleExpiry(message);
     const payload = { message: publicMessage(message) };
     socket.emit('message', payload);
-    const targetSocket = onlineUsers.get(to);
-    if (targetSocket) {
-      io.to(targetSocket).emit('message', payload);
+    if (isGroup) {
+      const g = data.groups[to];
+      for (const mp of g.members) {
+        if (mp === from) continue;
+        const ms = onlineUsers.get(mp);
+        if (ms) io.to(ms).emit('message', payload);
+      }
+    } else {
+      const targetSocket = onlineUsers.get(to);
+      if (targetSocket) {
+        io.to(targetSocket).emit('message', payload);
+      }
     }
   });
 
@@ -507,7 +543,7 @@ io.on('connection', (socket) => {
     }
     saveData();
     const out = { id, viewsLeft: m.viewsLeft, from: m.from, to: m.to };
-    for (const p of [m.from, m.to]) {
+    for (const p of recipientsOf(m)) {
       const s = onlineUsers.get(p);
       if (s) io.to(s).emit('message-viewed', out);
     }
@@ -524,7 +560,7 @@ io.on('connection', (socket) => {
     m.editedAt = Date.now();
     saveData();
     const out = { id, text, editedAt: m.editedAt, from: m.from, to: m.to };
-    for (const p of [m.from, m.to]) {
+    for (const p of recipientsOf(m)) {
       const s2 = onlineUsers.get(p);
       if (s2) io.to(s2).emit('message-edited', out);
     }
@@ -587,7 +623,12 @@ io.on('connection', (socket) => {
       const list = freshStatuses(ph).filter((x) => !(Array.isArray(x.excluded) && x.excluded.includes(from)));
       if (list.length) out[ph] = list;
     }
-    socket.emit('status-list', { statuses: out });
+    const myViews = {};
+    for (const it of freshStatuses(from)) {
+      const vs = (data.statusViews || {})[it.id];
+      if (vs && vs.length) myViews[it.id] = vs;
+    }
+    socket.emit('status-list', { statuses: out, views: myViews });
   });
   socket.on('status-delete', (payload) => {
     const from = socket.data.phone;
@@ -602,6 +643,180 @@ io.on('connection', (socket) => {
       const s2 = onlineUsers.get(fp);
       if (s2) io.to(s2).emit('status-deleted', out);
     }
+  });
+
+  socket.on('presence-fetch', () => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const fr = data.friends[from] || {};
+    for (const fp of Object.keys(fr)) {
+      socket.emit('online', { phone: fp, online: onlineUsers.has(fp), lastSeen: (data.users[fp] || {}).lastSeen || 0 });
+    }
+  });
+
+  socket.on('message-react', (payload) => {
+    const from = socket.data.phone;
+    const id = String((payload && payload.id) || '');
+    const emoji = String((payload && payload.emoji) || '').slice(0, 8);
+    if (!from || !id) return;
+    const m = data.messages.find((x) => x.id === id);
+    if (!m) return;
+    if (!recipientsOf(m).includes(from)) return;
+    m.reactions = m.reactions || {};
+    if (!emoji || m.reactions[from] === emoji) delete m.reactions[from];
+    else m.reactions[from] = emoji;
+    saveData();
+    emitToPhones(recipientsOf(m), 'message-reacted', { id, reactions: m.reactions, from: m.from, to: m.to });
+  });
+
+  socket.on('message-delivered', (payload) => {
+    const from = socket.data.phone;
+    const id = String((payload && payload.id) || '');
+    if (!from || !id) return;
+    const m = data.messages.find((x) => x.id === id);
+    if (!m || m.to !== from) return;
+    if (!m.deliveredAt) m.deliveredAt = Date.now();
+    if (m.status !== 'read') m.status = 'delivered';
+    saveData();
+    const senderSocket = onlineUsers.get(m.from);
+    if (senderSocket) io.to(senderSocket).emit('message-delivered', { id, ts: m.deliveredAt, from: m.from });
+  });
+
+  socket.on('message-read', (payload) => {
+    const from = socket.data.phone;
+    const id = String((payload && payload.id) || '');
+    if (!from || !id) return;
+    const m = data.messages.find((x) => x.id === id);
+    if (!m) return;
+    const isParty = recipientsOf(m).includes(from);
+    if (!isParty || m.from === from) return;
+    if (!m.readAt) m.readAt = Date.now();
+    if (!m.deliveredAt) m.deliveredAt = m.readAt;
+    m.status = 'read';
+    saveData();
+    const senderSocket = onlineUsers.get(m.from);
+    if (senderSocket) io.to(senderSocket).emit('message-read', { id, ts: m.readAt, from: m.from });
+  });
+
+  socket.on('status-view', (payload) => {
+    const from = socket.data.phone;
+    const statusId = String((payload && payload.statusId) || '');
+    const emoji = String((payload && payload.emoji) || '').slice(0, 8);
+    if (!from || !statusId) return;
+    let owner = null;
+    for (const ph of Object.keys(data.statuses || {})) {
+      if ((data.statuses[ph] || []).some((x) => x.id === statusId)) { owner = ph; break; }
+    }
+    if (!owner || owner === from) return;
+    data.statusViews = data.statusViews || {};
+    const list = (data.statusViews[statusId] || []).filter((v) => v.from !== from);
+    list.push({ from, ts: Date.now(), emoji });
+    data.statusViews[statusId] = list;
+    saveData();
+    const out = { statusId, from, emoji, ts: Date.now() };
+    const os = onlineUsers.get(owner);
+    if (os) io.to(os).emit('status-viewed', out);
+  });
+
+  socket.on('profile-update', (payload) => {
+    const from = socket.data.phone;
+    if (!from || !data.users[from]) return;
+    if (payload && typeof payload.photo === 'string') data.users[from].photo = payload.photo.slice(0, 300000);
+    if (payload && typeof payload.about === 'string') data.users[from].about = payload.about.slice(0, 140);
+    saveData();
+    const out = { phone: from, photo: data.users[from].photo || '', about: data.users[from].about || '' };
+    socket.emit('profile-updated', out);
+    const fr = (data.friends[from] || {});
+    for (const fp of Object.keys(fr)) {
+      const s2 = onlineUsers.get(fp);
+      if (s2) io.to(s2).emit('profile-updated', out);
+    }
+  });
+
+  socket.on('profile-fetch', () => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const out = {};
+    const phones = [from, ...Object.keys(data.friends[from] || {})];
+    for (const ph of phones) {
+      const u = data.users[ph];
+      if (u && (u.photo || u.about)) out[ph] = { photo: u.photo || '', about: u.about || '' };
+    }
+    socket.emit('profile-list', { profiles: out });
+  });
+
+  // ---- Grup ----
+  function groupPublic(g) {
+    return { id: g.id, name: g.name, creator: g.creator, members: [...g.members], createdAt: g.createdAt };
+  }
+  function emitGroupToMembers(g, event, payload) {
+    for (const mp of g.members) {
+      const s2 = onlineUsers.get(mp);
+      if (s2) io.to(s2).emit(event, payload);
+    }
+  }
+  socket.on('group-create', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const name = String((payload && payload.name) || '').trim().slice(0, 60);
+    const membersIn = Array.isArray(payload && payload.members) ? payload.members : [];
+    if (!name) return;
+    const members = [...new Set([from, ...membersIn.map((x) => String(x).replace(/[^\d+]/g, '')).filter((x) => data.users[x])])];
+    if (members.length < 2) return;
+    const g = { id: 'g_' + crypto.randomUUID(), name, creator: from, members, createdAt: Date.now() };
+    data.groups[g.id] = g;
+    saveData();
+    socket.emit('group-created', { group: groupPublic(g) });
+    emitGroupToMembers(g, 'group-updated', { group: groupPublic(g) });
+  });
+  socket.on('group-fetch', () => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const mine = Object.values(data.groups || {}).filter((g) => g.members.includes(from)).map(groupPublic);
+    socket.emit('group-list', { groups: mine });
+  });
+  socket.on('group-add', (payload) => {
+    const from = socket.data.phone;
+    const gid = String((payload && payload.groupId) || '');
+    const phone = String((payload && payload.phone) || '').replace(/[^\d+]/g, '');
+    const g = data.groups[gid];
+    if (!g || g.creator !== from || !data.users[phone]) return;
+    if (!g.members.includes(phone)) g.members.push(phone);
+    saveData();
+    emitGroupToMembers(g, 'group-updated', { group: groupPublic(g) });
+  });
+  socket.on('group-remove', (payload) => {
+    const from = socket.data.phone;
+    const gid = String((payload && payload.groupId) || '');
+    const phone = String((payload && payload.phone) || '').replace(/[^\d+]/g, '');
+    const g = data.groups[gid];
+    if (!g || g.creator !== from || phone === g.creator) return;
+    g.members = g.members.filter((x) => x !== phone);
+    saveData();
+    emitGroupToMembers(g, 'group-updated', { group: groupPublic(g) });
+    const rs = onlineUsers.get(phone);
+    if (rs) io.to(rs).emit('group-removed', { groupId: gid });
+  });
+  socket.on('group-leave', (payload) => {
+    const from = socket.data.phone;
+    const gid = String((payload && payload.groupId) || '');
+    const g = data.groups[gid];
+    if (!g || !g.members.includes(from)) return;
+    g.members = g.members.filter((x) => x !== from);
+    if (g.members.length === 0) delete data.groups[gid];
+    saveData();
+    socket.emit('group-removed', { groupId: gid });
+    if (data.groups[gid]) emitGroupToMembers(data.groups[gid], 'group-updated', { group: groupPublic(data.groups[gid]) });
+  });
+  socket.on('group-rename', (payload) => {
+    const from = socket.data.phone;
+    const gid = String((payload && payload.groupId) || '');
+    const name = String((payload && payload.name) || '').trim().slice(0, 60);
+    const g = data.groups[gid];
+    if (!g || g.creator !== from || !name) return;
+    g.name = name;
+    saveData();
+    emitGroupToMembers(g, 'group-updated', { group: groupPublic(g) });
   });
 
   socket.on('poll-vote', (payloadIn) => {
@@ -622,7 +837,7 @@ io.on('connection', (socket) => {
     m.data = JSON.stringify(poll);
     saveData();
     const out = { id, data: m.data, from: m.from, to: m.to };
-    for (const p of [m.from, m.to]) {
+    for (const p of recipientsOf(m)) {
       const s2 = onlineUsers.get(p);
       if (s2) io.to(s2).emit('poll-updated', out);
     }

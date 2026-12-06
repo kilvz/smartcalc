@@ -68,10 +68,10 @@ class SettingsActivity : BaseActivity() {
             b.etName.requestFocus()
         }
         b.avatarProfile.setOnClickListener {
-            Toast.makeText(this, "Foto profil segera hadir", Toast.LENGTH_SHORT).show()
+            Nav.open(this, SubSettingsActivity.intent(this, "profil"))
         }
         b.btnAvatarPlus.setOnClickListener {
-            Toast.makeText(this, "Foto profil segera hadir", Toast.LENGTH_SHORT).show()
+            Nav.open(this, SubSettingsActivity.intent(this, "profil"))
         }
         b.rowProfile.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "profil")) }
         b.rowAccount.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "akun")) }
@@ -81,6 +81,11 @@ class SettingsActivity : BaseActivity() {
         b.rowNotif.setOnClickListener { Nav.open(this, SubSettingsActivity.intent(this, "notif")) }
         b.btnSave.setOnClickListener { save() }
         b.btnLock.setOnClickListener { lockNow() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshProfileHeader()
     }
 
     private fun save() {
@@ -126,6 +131,13 @@ class SettingsActivity : BaseActivity() {
         val name = Store.userName.ifBlank { Store.phone }
         b.tvProfileName.text = name.ifBlank { "Pengguna" }
         b.avatarProfile.text = Fmt.initial(name.ifBlank { "S" })
+        val myPhoto = Ui.avatarDrawable(this, Store.profileFor(Store.phone).photo)
+        if (myPhoto != null) {
+            b.avatarProfile.background = myPhoto
+            b.avatarProfile.text = ""
+        } else {
+            b.avatarProfile.background = resources.getDrawable(R.drawable.bg_avatar, theme)
+        }
         val handleBase = Store.userName.ifBlank { Store.phone }
             .lowercase().filter { it.isLetterOrDigit() }
         b.tvHandle.text = "@" + handleBase.ifBlank { "smartcalc" }

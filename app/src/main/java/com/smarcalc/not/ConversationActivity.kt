@@ -42,6 +42,16 @@ import com.smarcalc.not.util.MessageCodec
 import com.smarcalc.not.util.Nav
 import com.smarcalc.not.util.StickerStore
 import com.smarcalc.not.util.Ui
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import com.smarcalc.not.util.Crypto
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -145,6 +155,28 @@ class ConversationActivity : BaseActivity() {
     private val emojiShown = mutableListOf<String>()
     private var stickers: List<File> = emptyList()
     private val pickAdapter = PickerAdapter()
+    private val selectedMsgIds = mutableSetOf<String>()
+    private var audioPlayer: MediaPlayer? = null
+    private var playingMsgId: String? = null
+    private val audioDurCache = mutableMapOf<String, String>()
+    private var voiceRecorder: MediaRecorder? = null
+    private var voiceFile: File? = null
+    private var voiceStartMs = 0L
+    private var lastTypingSent = 0L
+    private val typingResetRunnable = Runnable {
+        b.tvStatus.text = presenceText()
+    }
+    private val voiceTickRunnable = object : Runnable {
+        override fun run() {
+            if (voiceRecorder == null) return
+            val sec = (System.currentTimeMillis() - voiceStartMs) / 1000
+            b.tvVoiceTime.text = "%d:%02d".format(sec / 60, sec % 60)
+            handler.postDelayed(this, 250)
+        }
+    }
+    private val voicePermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceRecordingNow() else Toast.makeText(this, "Izin mikrofon ditolak", Toast.LENGTH_SHORT).show()
+    }
 
     private val pickSticker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -203,8 +235,13 @@ class ConversationActivity : BaseActivity() {
     private val pickMedia = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         for (u in uris) {
             val mime = contentResolver.getType(u) ?: ""
-            sendFromUri(u, if (mime.startsWith("video")) "doc" else "image")
+            sendFromUri(u, if (mime.startsWith("video")) "video" else "image")
         }
+    }
+    private val recordVideoNote = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val uri = result.data?.data ?: return@registerForActivityResult
+        sendFromUri(uri, "video")
     }
     private val pickDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) sendFromUri(uri, "doc")
@@ -321,9 +358,10 @@ class ConversationActivity : BaseActivity() {
         )
         reload(animateLast = true)
         clearReply()
-        if (contact.phone.isNotBlank()) {
+        val toAddr = routeTo()
+        if (toAddr.isNotBlank()) {
             ChatClient.send(
-                contact.phone, text, ttl, view, m.id, type, data,
+                toAddr, text, ttl, view, m.id, type, data,
                 reply?.id ?: "",
                 if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
                 if (reply != null) replyPreviewText(reply) else "",
@@ -340,16 +378,19 @@ class ConversationActivity : BaseActivity() {
                 runOnUiThread { Toast.makeText(this, "Gagal membaca file", Toast.LENGTH_SHORT).show() }
                 return@Thread
             }
-            if (f.length() > 2_600_000) {
-                runOnUiThread { Toast.makeText(this, "File terlalu besar (maks ±2,6 MB)", Toast.LENGTH_LONG).show() }
-                return@Thread
-            }
-            val name = MessageCodec.displayName(this, uri)
             val type = when (kind) {
                 "image" -> "image"
                 "audio" -> "audio"
+                "video" -> "video"
                 else -> "doc"
             }
+            val limit = if (type == "video") 6_000_000L else 2_600_000L
+            if (f.length() > limit) {
+                val msg = if (type == "video") "Video terlalu besar (maks ±6 MB)" else "File terlalu besar (maks ±2,6 MB)"
+                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+                return@Thread
+            }
+            val name = MessageCodec.displayName(this, uri)
             val text = if (type == "image") "" else name
             val b64 = MessageCodec.base64File(f)
             runOnUiThread { sendRich(type, text, b64, f.absolutePath) }
@@ -576,6 +617,12 @@ class ConversationActivity : BaseActivity() {
 
         b.tvName.text = contact.name
         b.avatar.text = Fmt.initial(contact.name)
+        updateHeaderAvatar()
+        if (Store.isLocked(contact.id) && !Store.unlockedSession.contains(contact.id)) {
+            promptPinDialog(onCancel = { finish() }) {
+                Store.unlockedSession.add(contact.id)
+            }
+        }
         stickers = StickerStore.list(this)
 
         val layout = LinearLayoutManager(this)
@@ -596,7 +643,7 @@ class ConversationActivity : BaseActivity() {
         b.btnBack.setOnClickListener { Nav.close(this) }
         b.btnSend.setOnClickListener {
             if (b.etMessage.text.isNullOrBlank()) {
-                Toast.makeText(this, "Voice note segera hadir", Toast.LENGTH_SHORT).show()
+                startVoiceRecording()
             } else {
                 sendText()
             }
@@ -606,6 +653,25 @@ class ConversationActivity : BaseActivity() {
         }
         b.btnTabEmoji.setOnClickListener { showPicker("emoji") }
         b.btnTabSticker.setOnClickListener { showPicker("sticker") }
+        b.btnTabGif.setOnClickListener { showPicker("gif") }
+        b.btnSelClose.setOnClickListener { clearSelection() }
+        b.btnSelReply.setOnClickListener {
+            val m = selectedMessages().firstOrNull()
+            if (m != null) { startReply(m) }
+            clearSelection()
+        }
+        b.btnSelStar.setOnClickListener { toggleStarSelected() }
+        b.btnSelDelete.setOnClickListener { deleteSelected() }
+        b.btnSelCopy.setOnClickListener { copySelected(); clearSelection() }
+        b.btnSelForward.setOnClickListener { forwardSelected() }
+        b.btnSelMore.setOnClickListener { showSelectionMore() }
+        b.pinnedBar.setOnClickListener { scrollToPinned() }
+        b.btnPinnedClose.setOnClickListener {
+            Store.setPinnedMsg(contact.id, "")
+            updatePinnedBar()
+        }
+        b.btnVoiceCancel.setOnClickListener { stopVoiceRecording(send = false) }
+        b.btnVoiceSend.setOnClickListener { stopVoiceRecording(send = true) }
         b.btnImport.setOnClickListener { startStickerImport() }
         b.btnAttach.setOnClickListener { showAttachSheet() }
         b.btnCamera.setOnClickListener {
@@ -613,8 +679,20 @@ class ConversationActivity : BaseActivity() {
                 launchCameraCapture()
             } else camPermission.launch(Manifest.permission.CAMERA)
         }
-        b.avatar.setOnClickListener { showContactInfo() }
-        b.tvName.setOnClickListener { showContactInfo() }
+        b.btnCamera.setOnLongClickListener {
+            try {
+                recordVideoNote.launch(Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Kamera video tidak tersedia", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+        val openInfo = {
+            Nav.open(this, Intent(this, ContactInfoActivity::class.java)
+                .putExtra(ContactInfoActivity.EXTRA_CONTACT_ID, contact.id))
+        }
+        b.avatar.setOnClickListener { openInfo() }
+        b.tvName.setOnClickListener { openInfo() }
         b.etMessage.setOnKeyListener { _, keyCode, event ->
             if (Store.enterSend && keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
                 event.action == android.view.KeyEvent.ACTION_DOWN
@@ -630,6 +708,13 @@ class ConversationActivity : BaseActivity() {
                 b.btnSend.setImageResource(
                     if (s.isNullOrBlank()) R.drawable.ic_mic else R.drawable.ic_send
                 )
+                if (!s.isNullOrBlank() && contact.phone.isNotBlank()) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastTypingSent > 2500) {
+                        lastTypingSent = now
+                        ChatClient.sendTyping(contact.phone)
+                    }
+                }
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
@@ -643,7 +728,7 @@ class ConversationActivity : BaseActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 emojiQuery = s?.toString()?.trim().orEmpty()
-                applyEmojiFilter()
+                if (mode == "gif") loadGifs(emojiQuery) else applyEmojiFilter()
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
@@ -653,8 +738,10 @@ class ConversationActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        markAllRead()
+        updateHeaderAvatar()
         Store.markRead(contact.id)
-        b.tvStatus.text = if (ChatClient.connected) getString(R.string.online) else getString(R.string.offline)
+        b.tvStatus.text = presenceText()
         ChatClient.listener = ::onEvent
         ChatClient.connect(Store.serverUrl, Store.phone, Store.userName)
         handler.post(purgeTick)
@@ -662,6 +749,10 @@ class ConversationActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        try { audioPlayer?.release() } catch (_: Exception) {}
+        audioPlayer = null
+        playingMsgId = null
+        if (voiceRecorder != null) stopVoiceRecording(send = false)
         handler.removeCallbacks(purgeTick)
         ChatClient.listener = null
     }
@@ -679,11 +770,24 @@ class ConversationActivity : BaseActivity() {
             }
             rows.add(m)
         }
-        animateFrom = if (animateLast && rows.isNotEmpty()) rows.size - 1 else -1
+        animateFrom = if (animateLast && rows.isNotEmpty() && !Store.reduceAnim) rows.size - 1 else -1
         adapter.notifyDataSetChanged()
         if (rows.isNotEmpty()) b.recycler.scrollToPosition(rows.size - 1)
         if (animateLast) b.recycler.post { animateFrom = -1 }
-        b.recycler.post { updateStickyDate() }
+        b.recycler.post { updateStickyDate(); updatePinnedBar() }
+    }
+
+    private fun updateHeaderAvatar() {
+        if (Store.isGroup(contact.id)) return
+        val photo = Store.profileFor(contact.phone).photo
+        val drawable = Ui.avatarDrawable(this, photo)
+        if (drawable != null) {
+            b.avatar.background = drawable
+            b.avatar.text = ""
+        } else {
+            b.avatar.background = resources.getDrawable(R.drawable.bg_avatar, theme)
+            b.avatar.text = Fmt.initial(contact.name)
+        }
     }
 
     private val stickyFadeRunnable = object : Runnable {
@@ -745,11 +849,561 @@ class ConversationActivity : BaseActivity() {
         }
     }
 
+
+    // ---------- Seleksi pesan, reactions, pin, forward, info, translate ----------
+
+    private fun selectedMessages(): List<Message> = messages.filter { it.id in selectedMsgIds }
+
+    private fun enterSelection(m: Message) {
+        selectedMsgIds.clear()
+        selectedMsgIds.add(m.id)
+        updateSelectionUI()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun toggleSelect(m: Message) {
+        if (!selectedMsgIds.add(m.id)) selectedMsgIds.remove(m.id)
+        if (selectedMsgIds.isEmpty()) clearSelection() else {
+            updateSelectionUI()
+            adapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun clearSelection() {
+        selectedMsgIds.clear()
+        updateSelectionUI()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun updateSelectionUI() {
+        val active = selectedMsgIds.isNotEmpty()
+        b.selectionBar.visibility = if (active) View.VISIBLE else View.GONE
+        b.header.visibility = if (active) View.GONE else View.VISIBLE
+        b.tvSelCount.text = selectedMsgIds.size.toString()
+        val allStarred = active && selectedMsgIds.all { Store.isStarred(it) }
+        b.btnSelStar.text = if (allStarred) "★" else "☆"
+        buildReactionBar()
+        b.llReactionBar.visibility = if (active && selectedMsgIds.size == 1) View.VISIBLE else View.GONE
+    }
+
+    private fun buildReactionBar() {
+        b.llReactionBar.removeAllViews()
+        val density = resources.displayMetrics.density
+        val emojis = listOf("👍", "❤️", "😂", "😮", "😢", "🙏", "👏")
+        for (e in emojis) {
+            val tv = TextView(this).apply {
+                text = e
+                textSize = 26f
+                gravity = Gravity.CENTER
+                setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                setOnClickListener { reactToSelected(e) }
+            }
+            b.llReactionBar.addView(tv)
+        }
+        val plus = TextView(this).apply {
+            text = "＋"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+            setTextColor(0xFF111B21.toInt())
+            setOnClickListener { showEmojiReactPicker() }
+        }
+        b.llReactionBar.addView(plus)
+    }
+
+    private fun reactToSelected(emoji: String) {
+        for (id in selectedMsgIds) {
+            Store.setReaction(id, Store.phone, emoji)
+            ChatClient.react(id, emoji)
+        }
+        reload()
+        clearSelection()
+    }
+
+    private fun showEmojiReactPicker() {
+        val dp = resources.displayMetrics.density
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 6
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
+        }
+        val dialog = com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Pilih reaksi")
+            .setView(grid)
+            .create()
+        for (e in EMOJIS.take(72)) {
+            val tv = TextView(this).apply {
+                text = e
+                textSize = 26f
+                gravity = Gravity.CENTER
+                layoutParams = android.widget.GridLayout.LayoutParams().apply {
+                    width = (52 * dp).toInt(); height = (52 * dp).toInt()
+                }
+                setOnClickListener {
+                    reactToSelected(e)
+                    dialog.dismiss()
+                }
+            }
+            grid.addView(tv)
+        }
+        dialog.show()
+    }
+
+    private fun toggleStarSelected() {
+        val allStarred = selectedMsgIds.all { Store.isStarred(it) }
+        for (id in selectedMsgIds) {
+            val starred = Store.isStarred(id)
+            if (allStarred && starred) Store.toggleStar(id)
+            else if (!allStarred && !starred) Store.toggleStar(id)
+        }
+        updateSelectionUI()
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun deleteSelected() {
+        val msgs = selectedMessages()
+        if (msgs.isEmpty()) return
+        val hasMine = msgs.any { it.fromMe }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Hapus pesan")
+            .setMessage(
+                if (hasMine) "${msgs.size} pesan dipilih. Pesan Anda akan dihapus untuk semua orang."
+                else "${msgs.size} pesan dipilih (hanya di perangkat ini)."
+            )
+            .setPositiveButton("Hapus") { _, _ ->
+                for (m in msgs) {
+                    if (m.fromMe) ChatClient.emitCall("message-delete", JSONObject().put("id", m.id))
+                    Store.deleteMessage(m.id)
+                }
+                clearSelection()
+                reload()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun copySelected() {
+        val m = selectedMessages().firstOrNull() ?: return
+        if (m.type == "text" && m.text.isNotBlank()) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("pesan", m.text))
+            Toast.makeText(this, "Tersalin", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Hanya teks yang bisa disalin", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun forwardSelected() {
+        val msgs = selectedMessages()
+        if (msgs.isEmpty()) return
+        showForwardPicker(msgs)
+        clearSelection()
+    }
+
+    private fun showForwardPicker(msgs: List<Message>) {
+        val targets = Store.allContacts()
+        val chosen = mutableSetOf<String>()
+        val rootLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dp = resources.displayMetrics.density
+        for (c in targets) {
+            val row = TextView(this).apply {
+                text = "☐  ${c.name}"
+                textSize = 16f
+                setPadding((16 * dp).toInt(), (14 * dp).toInt(), (16 * dp).toInt(), (14 * dp).toInt())
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                setOnClickListener {
+                    if (!chosen.add(c.id)) chosen.remove(c.id)
+                    text = (if (c.id in chosen) "☑  " else "☐  ") + c.name
+                }
+            }
+            rootLayout.addView(row)
+        }
+        val scroll = android.widget.ScrollView(this)
+        scroll.addView(rootLayout)
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Teruskan ke")
+            .setView(scroll)
+            .setPositiveButton("Kirim") { _, _ ->
+                var sent = 0
+                for (c in targets) {
+                    if (c.id !in chosen) continue
+                    for (m in msgs) {
+                        if (forwardOne(c, m)) sent++
+                    }
+                }
+                Toast.makeText(this, "Diteruskan ($sent)", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun forwardOne(target: Contact, m: Message): Boolean {
+        val to = if (Store.isGroup(target.id)) target.id else target.phone
+        if (to.isBlank()) return false
+        val data = when (m.type) {
+            "sticker", "image", "doc", "audio" -> {
+                val f = File(m.mediaPath)
+                if (!f.exists()) return false
+                MessageCodec.base64File(f)
+            }
+            else -> m.mediaPath
+        }
+        val ttl = Store.ttlFor(target.id)
+        val view = Store.viewFor(target.id)
+        val added = Store.addMessage(
+            target.id, m.text, fromMe = true, type = m.type, mediaPath = m.mediaPath,
+            ttlMs = ttl, viewLimit = view, senderPhone = Store.phone
+        )
+        ChatClient.send(to, m.text, ttl, view, added.id, m.type, data)
+        return true
+    }
+
+    private fun showSelectionMore() {
+        val msgs = selectedMessages()
+        if (msgs.isEmpty()) return
+        val single = if (msgs.size == 1) msgs.first() else null
+        val popup = android.widget.PopupMenu(
+            androidx.appcompat.view.ContextThemeWrapper(this, R.style.Theme_SmartCalc_PopupDark), b.btnSelMore
+        )
+        if (single != null) {
+            popup.menu.add(0, 1, 0, "Info pesan")
+            val pinned = Store.pinnedMsgFor(contact.id) == single.id
+            popup.menu.add(0, 2, 1, if (pinned) "Lepaskan pin" else "Sematkan")
+            if (single.type == "text" && single.text.isNotBlank()) popup.menu.add(0, 3, 2, "Terjemahkan")
+            if (!single.fromMe) popup.menu.add(0, 4, 3, "Laporkan")
+        }
+        popup.setOnMenuItemClickListener {
+            val m = single ?: return@setOnMenuItemClickListener false
+            when (it.itemId) {
+                1 -> showMessageInfo(m)
+                2 -> {
+                    val pinned = Store.pinnedMsgFor(contact.id) == m.id
+                    Store.setPinnedMsg(contact.id, if (pinned) "" else m.id)
+                    updatePinnedBar()
+                    Toast.makeText(this, if (pinned) "Pin dilepas" else "Pesan disematkan", Toast.LENGTH_SHORT).show()
+                }
+                3 -> translateMessage(m)
+                4 -> confirmReport()
+            }
+            clearSelection()
+            true
+        }
+        popup.show()
+    }
+
+    private fun showMessageInfo(m: Message) {
+        fun fmtTs(ts: Long): String = if (ts > 0) Fmt.dayLabel(ts) + " " + Fmt.chatTime(ts) else "—"
+        val kind = when (m.type) {
+            "text" -> "Teks"
+            "image" -> "Foto"
+            "doc" -> "Dokumen"
+            "audio" -> "Audio / Pesan suara"
+            "sticker" -> "Stiker"
+            "location" -> "Lokasi"
+            "contact" -> "Kontak"
+            "poll" -> "Polling"
+            "event" -> "Acara"
+            "call" -> "Panggilan"
+            else -> m.type
+        }
+        val body = buildString {
+            append("Dari: ").append(senderLabel(if (m.fromMe) Store.phone else m.senderPhone.ifBlank { contact.phone })).append("\n")
+            append("Jenis: ").append(kind).append("\n")
+            append("Terkirim: ").append(fmtTs(m.ts)).append("\n")
+            if (m.fromMe) {
+                append("Diterima: ").append(fmtTs(m.deliveredAt)).append("\n")
+                append("Dibaca: ").append(fmtTs(m.readAt)).append("\n")
+            }
+            if (m.edited) append("Diedit: ").append(fmtTs(m.editedAt)).append("\n")
+            append("ID: ").append(m.id.take(18))
+        }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Info pesan")
+            .setMessage(body)
+            .setPositiveButton("Tutup", null)
+            .show()
+    }
+
+    private fun translateMessage(m: Message) {
+        val text = m.text.take(450)
+        if (text.isBlank()) return
+        Toast.makeText(this, "Menerjemahkan…", Toast.LENGTH_SHORT).show()
+        val lower = text.lowercase()
+        val idWords = listOf(" yang ", " dan ", " ini ", " itu ", " dengan ", " untuk ", " tidak ", " saya ", " kamu ", " sudah ")
+        val isIndonesian = idWords.count { lower.contains(it) } >= 2
+        val pair = if (isIndonesian) "id|en" else "en|id"
+        Thread {
+            try {
+                val url = "https://api.mymemory.translated.net/get?q=" +
+                    java.net.URLEncoder.encode(text, "UTF-8") + "&langpair=" + java.net.URLEncoder.encode(pair, "UTF-8")
+                val req = Request.Builder().url(url).header("User-Agent", "SmartCalc/2.10").get().build()
+                val body = OkHttpClient().newCall(req).execute().body?.string() ?: ""
+                val translated = JSONObject(body).optJSONObject("responseData")?.optString("translatedText", "") ?: ""
+                runOnUiThread {
+                    if (translated.isBlank()) {
+                        Toast.makeText(this, "Terjemahan tidak tersedia", Toast.LENGTH_SHORT).show()
+                    } else {
+                        com.smarcalc.not.util.Dialogs.builder(this)
+                            .setTitle("Terjemahan")
+                            .setMessage(translated)
+                            .setPositiveButton("Kirim sebagai pesan") { _, _ ->
+                                sendRich("text", translated, "", "")
+                            }
+                            .setNegativeButton("Tutup", null)
+                            .show()
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this, "Gagal menerjemahkan (internet?)", Toast.LENGTH_SHORT).show() }
+            }
+        }.start()
+    }
+
+    private fun updatePinnedBar() {
+        val pinnedId = Store.pinnedMsgFor(contact.id)
+        val m = pinnedId.takeIf { it.isNotBlank() }?.let { Store.messageById(it) }
+        if (m == null || m.contactId != contact.id) {
+            b.pinnedBar.visibility = View.GONE
+            return
+        }
+        val sender = senderLabel(if (m.fromMe) Store.phone else m.senderPhone.ifBlank { contact.phone })
+        b.tvPinnedText.text = "$sender: " + MessageCodec.previewLabel(m.type, m.text)
+        b.pinnedBar.visibility = View.VISIBLE
+    }
+
+    private fun scrollToPinned() {
+        val pinnedId = Store.pinnedMsgFor(contact.id)
+        val idx = rows.indexOfFirst { it is Message && it.id == pinnedId }
+        if (idx >= 0) b.recycler.scrollToPosition(idx)
+    }
+
+    private fun promptPinDialog(onCancel: () -> Unit = {}, onOk: () -> Unit) {
+        val input = EditText(this).apply {
+            hint = "PIN Anda"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Masukkan PIN")
+            .setView(input)
+            .setPositiveButton("Buka") { _, _ ->
+                val pin = input.text.toString().trim()
+                if (Crypto.pinHash(Store.phone, pin) == Store.pinHash) onOk()
+                else Toast.makeText(this, "PIN salah", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal") { _, _ -> onCancel() }
+            .show()
+    }
+
+    private fun toggleChatLock() {
+        if (Store.isLocked(contact.id)) {
+            promptPinDialog {
+                Store.setLocked(contact.id, false)
+                Store.unlockedSession.remove(contact.id)
+                Toast.makeText(this, "Kunci chat dibuka", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Store.setLocked(contact.id, true)
+            Store.unlockedSession.remove(contact.id)
+            Toast.makeText(this, "Chat terkunci. Buka lagi dari daftar chat dengan PIN.", Toast.LENGTH_LONG).show()
+            Nav.close(this)
+        }
+    }
+
+    private fun decodeProfilePhoto(phone: String, b64: String): String {
+        if (b64.isBlank()) return ""
+        return try {
+            val dir = File(filesDir, "profiles").apply { mkdirs() }
+            val f = File(dir, "profile_$phone.jpg")
+            f.writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+            if (f.length() > 0) f.absolutePath else ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun markAllRead() {
+        val now = System.currentTimeMillis()
+        for (m in Store.messagesFor(contact.id)) {
+            if (!m.fromMe && m.status != "read") {
+                ChatClient.sendRead(m.id)
+                Store.applyMessageStatus(m.id, "read", now)
+            }
+        }
+    }
+
+    private fun presenceText(): String {
+        if (Store.isGroup(contact.id)) {
+            val n = Store.groupMembersFor(contact.id).size
+            return if (n > 0) "$n anggota"
+            else if (ChatClient.connected) getString(R.string.online) else getString(R.string.offline)
+        }
+        if (Store.isOnline(contact.phone)) return getString(R.string.online)
+        val ls = Store.lastSeenFor(contact.phone)
+        return if (ls > 0) "terakhir dilihat " + Fmt.recentTime(ls)
+        else if (ChatClient.connected) getString(R.string.online) else getString(R.string.offline)
+    }
+
+    // ---------- Voice note ----------
+
+    private fun startVoiceRecording() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startVoiceRecordingNow()
+        } else {
+            voicePermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun startVoiceRecordingNow() {
+        try {
+            val f = File(cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+            @Suppress("DEPRECATION")
+            val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(64000)
+            rec.setOutputFile(f.absolutePath)
+            rec.prepare()
+            rec.start()
+            voiceRecorder = rec
+            voiceFile = f
+            voiceStartMs = System.currentTimeMillis()
+            b.voiceBar.visibility = View.VISIBLE
+            b.inputBar.visibility = View.GONE
+            b.tvVoiceTime.text = "0:00"
+            handler.post(voiceTickRunnable)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal merekam: ${e.message}", Toast.LENGTH_SHORT).show()
+            cleanupVoiceRecorder()
+        }
+    }
+
+    private fun cleanupVoiceRecorder() {
+        try { voiceRecorder?.release() } catch (_: Exception) {}
+        voiceRecorder = null
+    }
+
+    private fun stopVoiceRecording(send: Boolean) {
+        val wasRecording = voiceRecorder != null
+        if (wasRecording) {
+            try { voiceRecorder?.stop() } catch (_: Exception) {}
+        }
+        cleanupVoiceRecorder()
+        handler.removeCallbacks(voiceTickRunnable)
+        b.voiceBar.visibility = View.GONE
+        b.inputBar.visibility = View.VISIBLE
+        val f = voiceFile
+        voiceFile = null
+        if (!wasRecording) return
+        if (send && f != null && f.exists() && f.length() > 0) {
+            val sec = ((System.currentTimeMillis() - voiceStartMs) / 1000).coerceAtLeast(1)
+            val dur = "%d:%02d".format(sec / 60, sec % 60)
+            sendRich("audio", "Pesan suara • $dur", MessageCodec.base64File(f), f.absolutePath)
+        } else {
+            f?.delete()
+        }
+    }
+
+    private fun audioDurationText(path: String): String {
+        audioDurCache[path]?.let { return it }
+        var txt = "Audio"
+        try {
+            val r = MediaMetadataRetriever()
+            r.setDataSource(path)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            r.release()
+            if (ms > 0) txt = "%d:%02d".format(ms / 1000 / 60, ms / 1000 % 60)
+        } catch (_: Exception) {}
+        audioDurCache[path] = txt
+        return txt
+    }
+
+    private fun toggleAudio(m: Message, position: Int) {
+        val path = m.mediaPath
+        if (path.isBlank() || !File(path).exists()) {
+            Toast.makeText(this, "File audio tidak ditemukan", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val mp = audioPlayer
+            if (playingMsgId == m.id && mp != null) {
+                if (mp.isPlaying) mp.pause() else mp.start()
+                if (position >= 0) adapter.notifyItemChanged(position)
+                return
+            }
+            mp?.release()
+            val next = MediaPlayer()
+            next.setDataSource(path)
+            next.setOnPreparedListener {
+                it.start()
+                if (position >= 0) adapter.notifyItemChanged(position)
+            }
+            next.setOnCompletionListener {
+                playingMsgId = null
+                if (position >= 0) adapter.notifyItemChanged(position)
+            }
+            next.prepareAsync()
+            audioPlayer = next
+            playingMsgId = m.id
+        } catch (_: Exception) {
+            Toast.makeText(this, "Tidak bisa memutar audio", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---------- GIF (Wikimedia Commons, tanpa API key) ----------
+
+    private fun loadGifs(query: String) {
+        val q = when {
+            query.isBlank() || query.equals("gif", ignoreCase = true) -> "animated gif"
+            else -> "$query gif"
+        }
+        val url = "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search" +
+            "&gsrnamespace=6&gsrlimit=30&prop=imageinfo&iiprop=url%7Cmime&iiurlwidth=320&gsrsearch=" +
+            java.net.URLEncoder.encode(q, "UTF-8")
+        Thread {
+            try {
+                val req = Request.Builder().url(url).header("User-Agent", "SmartCalc/2.10").get().build()
+                val body = OkHttpClient().newCall(req).execute().body?.string() ?: ""
+                val pagesObj = JSONObject(body).optJSONObject("query")?.optJSONObject("pages") ?: JSONObject()
+                val pageList = mutableListOf<JSONObject>()
+                val pkeys = pagesObj.keys()
+                while (pkeys.hasNext()) pagesObj.optJSONObject(pkeys.next())?.let { pageList.add(it) }
+                pageList.sortBy { it.optInt("index", 999) }
+                val out = mutableListOf<Pair<String, String>>()
+                for (p in pageList) {
+                    val ii = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                    if (ii.optString("mime") != "image/gif") continue
+                    val thumb = ii.optString("thumburl")
+                    val orig = ii.optString("url")
+                    if (thumb.isNotBlank() && orig.isNotBlank()) out.add(thumb to orig)
+                }
+                runOnUiThread { if (mode == "gif") pickAdapter.submitGifs(out) }
+            } catch (_: Exception) {}
+        }.start()
+    }
+
+    private fun sendGifUrl(url: String) {
+        Toast.makeText(this, "Mengunduh GIF…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val req = Request.Builder().url(url).header("User-Agent", "SmartCalc/2.10").get().build()
+                val bytes = OkHttpClient().newCall(req).execute().body?.bytes() ?: throw Exception("empty")
+                val f = File(MessageCodec.mediaDir(this), "gif_${System.currentTimeMillis()}.gif")
+                f.writeBytes(bytes)
+                val b64 = MessageCodec.base64File(f)
+                runOnUiThread { sendRich("image", "", b64, f.absolutePath) }
+            } catch (_: Exception) {
+                runOnUiThread { Toast.makeText(this, "Gagal mengunduh GIF", Toast.LENGTH_SHORT).show() }
+            }
+        }.start()
+    }
+
     private fun showPicker(which: String) {
         mode = which
         val wasHidden = b.pickerPanel.visibility != View.VISIBLE
         b.pickerPanel.visibility = View.VISIBLE
-        b.emojiSearchRow.visibility = if (which == "emoji") View.VISIBLE else View.GONE
+        b.emojiSearchRow.visibility = if (which == "emoji" || which == "gif") View.VISIBLE else View.GONE
+        b.etEmojiSearch.hint = if (which == "gif") "Cari GIF…" else "Cari emoji…"
         b.btnEmoji.setImageResource(R.drawable.ic_emoji)
         if (wasHidden) {
             b.pickerPanel.post {
@@ -759,15 +1413,22 @@ class ConversationActivity : BaseActivity() {
             }
         }
         hideKeyboard()
-        val grid = if (which == "emoji") 7 else 4
+        val grid = when (which) {
+            "emoji" -> 7
+            "gif" -> 3
+            else -> 4
+        }
         (b.pickerRecycler.layoutManager as? GridLayoutManager)?.spanCount = grid
         b.btnTabEmoji.setTextColor(if (which == "emoji") Store.theme.textPrimary else Store.theme.textSecondary)
         b.btnTabSticker.setTextColor(if (which == "sticker") Store.theme.textPrimary else Store.theme.textSecondary)
-        if (which == "emoji") {
-            applyEmojiFilter()
-        } else {
-            stickers = StickerStore.list(this)
-            pickAdapter.submitStickers(stickers)
+        b.btnTabGif.setTextColor(if (which == "gif") Store.theme.textPrimary else Store.theme.textSecondary)
+        when (which) {
+            "emoji" -> applyEmojiFilter()
+            "gif" -> loadGifs(emojiQuery)
+            else -> {
+                stickers = StickerStore.list(this)
+                pickAdapter.submitStickers(stickers)
+            }
         }
     }
 
@@ -790,6 +1451,10 @@ class ConversationActivity : BaseActivity() {
     }
 
     override fun onBackPressed() {
+        if (selectedMsgIds.isNotEmpty()) {
+            clearSelection()
+            return
+        }
         if (b.pickerPanel.visibility == View.VISIBLE) {
             hidePicker()
             return
@@ -870,9 +1535,10 @@ class ConversationActivity : BaseActivity() {
         )
         reload(animateLast = true)
         clearReply()
-        if (contact.phone.isNotBlank()) {
+        val toAddr = routeTo()
+        if (toAddr.isNotBlank()) {
             ChatClient.send(
-                contact.phone, text, ttl, view, m.id, "text", "",
+                toAddr, text, ttl, view, m.id, "text", "",
                 reply?.id ?: "",
                 if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
                 if (reply != null) replyPreviewText(reply) else "",
@@ -896,9 +1562,10 @@ class ConversationActivity : BaseActivity() {
         reload(animateLast = true)
         hidePicker()
         clearReply()
-        if (contact.phone.isNotBlank()) {
+        val toAddr = routeTo()
+        if (toAddr.isNotBlank()) {
             ChatClient.send(
-                contact.phone, "", ttl, view, m.id, "sticker",
+                toAddr, "", ttl, view, m.id, "sticker",
                 StickerStore.base64(file),
                 reply?.id ?: "",
                 if (reply != null) (if (reply.fromMe) Store.phone else contact.phone) else "",
@@ -1023,6 +1690,7 @@ class ConversationActivity : BaseActivity() {
         popup.menu.add(0, 5, 4, if (Store.isMuted(contact.id)) "Nyatakan notifikasi" else "Bisukan notifikasi")
         popup.menu.add(0, 6, 5, "Pesan sementara")
         popup.menu.add(0, 7, 6, "Tema chat")
+        popup.menu.add(0, 9, 7, if (Store.isLocked(contact.id)) "Buka kunci chat" else "Kunci chat")
         val other = popup.menu.addSubMenu(0, 8, 7, "Lainnya")
         other.add(0, 101, 0, "Laporkan")
         other.add(0, 102, 1, if (Store.isBlocked(contact.id)) "Buka blokir" else "Blokir")
@@ -1032,7 +1700,7 @@ class ConversationActivity : BaseActivity() {
         other.add(0, 106, 5, "Tambahkan ke Daftar")
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
-                1 -> { Toast.makeText(this, "Grup belum tersedia di versi ini", Toast.LENGTH_SHORT).show(); true }
+                1 -> { Nav.open(this, Intent(this, NewChatActivity::class.java)); true }
                 2 -> { showContactInfo(); true }
                 3 -> { Nav.open(this, Intent(this, SearchActivity::class.java)); true }
                 4 -> { showMediaList(); true }
@@ -1044,6 +1712,7 @@ class ConversationActivity : BaseActivity() {
                 }
                 6 -> { showTtlDialog(); true }
                 7 -> { showThemeDialog(); true }
+                9 -> { toggleChatLock(); true }
                 101 -> { confirmReport(); true }
                 102 -> { toggleBlock(); true }
                 103 -> { confirmClearChat(); true }
@@ -1242,6 +1911,34 @@ class ConversationActivity : BaseActivity() {
     private fun replyPreviewText(m: Message): String =
         MessageCodec.previewLabel(m.type, m.text).take(120)
 
+    private fun showVideoDialog(m: Message) {
+        val f = File(m.mediaPath)
+        if (!f.exists()) {
+            Toast.makeText(this, "File video tidak ditemukan di perangkat ini", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val vv = android.widget.VideoView(this)
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            vv.setVideoURI(uri)
+        } catch (_: Exception) {
+            vv.setVideoPath(m.mediaPath)
+        }
+        val controller = android.widget.MediaController(this)
+        controller.setAnchorView(vv)
+        vv.setMediaController(controller)
+        vv.setOnPreparedListener { it.start() }
+        val dialog = com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle(m.text.ifBlank { "Video" })
+            .setView(vv)
+            .setPositiveButton("Tutup", null)
+            .create()
+        dialog.setOnDismissListener {
+            try { vv.stopPlayback() } catch (_: Exception) {}
+        }
+        dialog.show()
+    }
+
     private fun decodeSampled(path: String, maxDim: Int = 900): Bitmap? {
         return try {
             val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1405,6 +2102,9 @@ class ConversationActivity : BaseActivity() {
         )
     }
 
+    private fun routeTo(): String =
+        if (Store.isGroup(contact.id)) contact.id else contact.phone
+
     private fun senderLabel(phone: String): String = when (phone) {
         Store.phone -> "Anda"
         contact.phone -> contact.name
@@ -1531,11 +2231,34 @@ class ConversationActivity : BaseActivity() {
 
     private fun onEvent(type: String, data: JSONObject) {
         when (type) {
-            "connect" -> b.tvStatus.text = getString(R.string.online)
-            "disconnect" -> b.tvStatus.text = getString(R.string.offline)
+            "connect", "disconnect" -> b.tvStatus.text = presenceText()
             "message" -> {
                 val m = data.optJSONObject("message") ?: return
                 handleIncoming(m)
+            }
+            "group-updated", "group-created" -> {
+                val g = data.optJSONObject("group") ?: return
+                val gid = g.optString("id")
+                if (gid != contact.id) return
+                val members = mutableListOf<String>()
+                val arr = g.optJSONArray("members") ?: org.json.JSONArray()
+                for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { members.add(it) }
+                Store.setGroupMembers(gid, members)
+                Store.setGroupCreator(gid, g.optString("creator"))
+                val gname = g.optString("name")
+                if (gname.isNotBlank() && gname != contact.name) {
+                    Store.renameContact(gid, gname)
+                    contact = Store.contactById(gid) ?: contact
+                    b.tvName.text = contact.name
+                }
+                b.tvStatus.text = presenceText()
+            }
+            "group-removed" -> {
+                if (data.optString("groupId") == contact.id) {
+                    Store.deleteConversation(contact.id)
+                    Store.removeContact(contact.id)
+                    finish()
+                }
             }
             "message-deleted" -> {
                 if (Store.deleteMessage(data.optString("id"))) reload()
@@ -1547,6 +2270,52 @@ class ConversationActivity : BaseActivity() {
                 if (Store.updateMessageData(data.optString("id"), data.optString("data"))) {
                     reload()
                 }
+            }
+            "message-reacted" -> {
+                val rid = data.optString("id")
+                val robj = data.optJSONObject("reactions") ?: JSONObject()
+                val map = mutableMapOf<String, String>()
+                val ks = robj.keys()
+                while (ks.hasNext()) { val ph = ks.next(); map[ph] = robj.optString(ph) }
+                Store.replaceReactions(rid, map)
+                if (Store.messageById(rid)?.contactId == contact.id) reload()
+            }
+            "message-delivered" -> {
+                val did = data.optString("id")
+                Store.applyMessageStatus(did, "delivered", data.optLong("ts", System.currentTimeMillis()))
+                if (Store.messageById(did)?.contactId == contact.id) adapter.notifyDataSetChanged()
+            }
+            "message-read" -> {
+                val rid2 = data.optString("id")
+                Store.applyMessageStatus(rid2, "read", data.optLong("ts", System.currentTimeMillis()))
+                if (Store.messageById(rid2)?.contactId == contact.id) adapter.notifyDataSetChanged()
+            }
+            "profile-updated" -> {
+                val ph = data.optString("phone")
+                if (ph.isNotBlank()) {
+                    val photoPath = decodeProfilePhoto(ph, data.optString("photo"))
+                    val about = data.optString("about")
+                    val cur = Store.profileFor(ph)
+                    Store.setProfile(ph, photoPath.ifBlank { cur.photo }, about)
+                    if (ph == contact.phone) updateHeaderAvatar()
+                }
+            }
+            "typing" -> {
+                if (data.optString("from") == contact.phone) {
+                    b.tvStatus.text = "mengetik…"
+                    handler.removeCallbacks(typingResetRunnable)
+                    handler.postDelayed(typingResetRunnable, 3000)
+                }
+            }
+            "online" -> {
+                val ph = data.optString("phone")
+                val online = data.optBoolean("online", false)
+                val ls = data.optLong("lastSeen", 0L)
+                if (ph.isNotBlank()) {
+                    Store.setOnline(ph, online)
+                    if (!online && ls > 0) Store.setLastSeen(ph, ls)
+                }
+                if (ph == contact.phone) b.tvStatus.text = presenceText()
             }
             "message-edited" -> {
                 val cid = Store.applyEdit(
@@ -1591,17 +2360,34 @@ class ConversationActivity : BaseActivity() {
         // File media gagal didekode -> jangan simpan bubble kosong yang rusak.
         if ((type == "sticker" || type == "image" || type == "doc" || type == "audio") && path.isBlank()) return
 
-        if (from != contact.phone) {
+        val isForThisChat = from == contact.phone ||
+            (Store.isGroup(contact.id) && m.optString("to") == contact.id)
+        if (!isForThisChat) {
             val other = Store.contactByPhone(from) ?: Store.addContact(from, from)
             Store.addMessage(
                 other.id, text, false, m.optLong("ts", System.currentTimeMillis()),
                 markUnread = !Store.isBlockedFor(other.id),
                 type = type, mediaPath = path,
                 ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid,
+                senderPhone = from,
                 edited = m.optBoolean("edited"), editedAt = m.optLong("editedAt"),
                 replyId = m.optString("replyId"), replyFrom = m.optString("replyFrom"),
                 replyText = m.optString("replyText"), replyType = m.optString("replyType", "text")
             )
+            if (path.isNotBlank() && type in setOf("image", "doc", "audio") && Store.isMediaVisOn(other.id)) {
+                val pth = path
+                Thread { MessageCodec.saveToPublicGallery(this, File(pth), type) }.start()
+            }
+            if (sid.isNotBlank()) {
+                if (m.has("reactions")) {
+                    val robj2 = m.optJSONObject("reactions") ?: JSONObject()
+                    val rmap = mutableMapOf<String, String>()
+                    val ks2 = robj2.keys()
+                    while (ks2.hasNext()) { val ph2 = ks2.next(); rmap[ph2] = robj2.optString(ph2) }
+                    Store.replaceReactions(sid, rmap)
+                }
+                ChatClient.sendDelivered(sid)
+            }
             if (!Store.isBlockedFor(other.id)) {
                 com.smarcalc.not.util.Notifier.postCoded(
                     this,
@@ -1617,12 +2403,28 @@ class ConversationActivity : BaseActivity() {
             m.optLong("ts", System.currentTimeMillis()), markUnread = false,
             type = type, mediaPath = path,
             ttlMs = m.optLong("ttl"), viewLimit = m.optInt("viewLimit"), id = sid,
+            senderPhone = from,
             edited = m.optBoolean("edited"), editedAt = m.optLong("editedAt"),
             replyId = m.optString("replyId"), replyFrom = m.optString("replyFrom"),
             replyText = m.optString("replyText"), replyType = m.optString("replyType", "text")
         )
+        if (path.isNotBlank() && type in setOf("image", "doc", "audio") && Store.isMediaVisOn(contact.id)) {
+            val pth = path
+            Thread { MessageCodec.saveToPublicGallery(this, File(pth), type) }.start()
+        }
+        if (sid.isNotBlank()) {
+            if (m.has("reactions")) {
+                val robj3 = m.optJSONObject("reactions") ?: JSONObject()
+                val rmap3 = mutableMapOf<String, String>()
+                val ks3 = robj3.keys()
+                while (ks3.hasNext()) { val ph3 = ks3.next(); rmap3[ph3] = robj3.optString(ph3) }
+                Store.replaceReactions(sid, rmap3)
+            }
+            ChatClient.sendDelivered(sid)
+        }
         reload(animateLast = true)
         Store.markRead(contact.id)
+        markAllRead()
     }
 
     private fun showViewOnce(m: Message) {
@@ -1689,15 +2491,28 @@ class ConversationActivity : BaseActivity() {
             val mine = m.fromMe
             holder.root.gravity = if (mine) Gravity.END else Gravity.START
             holder.bubble.background = Ui.bubble(t, mine)
+            if (m.id in selectedMsgIds) {
+                (holder.bubble.background as? android.graphics.drawable.GradientDrawable)?.setColor(
+                    if (mine) 0xFF027A66.toInt() else 0xFF394A56.toInt()
+                )
+            }
             holder.time.setTextColor(Ui.bubbleTime(t))
+            holder.text.textSize = when (Store.fontSizeMode) {
+                0 -> 14f
+                2 -> 17f
+                else -> 15f
+            }
             val longClick = View.OnLongClickListener {
-                showMessageMenu(m)
+                if (selectedMsgIds.isNotEmpty()) toggleSelect(m) else enterSelection(m)
                 true
             }
             holder.bubble.setOnLongClickListener(longClick)
             holder.text.setOnLongClickListener(longClick)
             holder.sticker.setOnLongClickListener(longClick)
             holder.root.setOnLongClickListener(longClick)
+            holder.root.setOnClickListener {
+                if (selectedMsgIds.isNotEmpty()) toggleSelect(m)
+            }
 
             if (m.replyId.isNotBlank()) {
                 holder.quoteBox.visibility = View.VISIBLE
@@ -1707,6 +2522,15 @@ class ConversationActivity : BaseActivity() {
             } else {
                 holder.quoteBox.visibility = View.GONE
             }
+
+            if (Store.isGroup(contact.id) && !mine) {
+                holder.tvSenderName.visibility = View.VISIBLE
+                holder.tvSenderName.text = Store.contactByPhone(m.senderPhone)?.name
+                    ?: m.senderPhone.ifBlank { contact.name }
+            } else {
+                holder.tvSenderName.visibility = View.GONE
+            }
+            bindReactions(holder, m)
 
             val locked = !mine && m.viewLimit > 0 && m.viewsLeft > 0
 
@@ -1745,8 +2569,12 @@ class ConversationActivity : BaseActivity() {
                         holder.sticker.visibility = View.GONE
                         holder.sticker.setImageDrawable(null)
                         holder.ivMedia.visibility = View.VISIBLE
-                        val bmp = decodeSampled(m.mediaPath, 900)
-                        if (bmp != null) holder.ivMedia.setImageBitmap(bmp) else holder.ivMedia.setImageDrawable(null)
+                        if (m.mediaPath.lowercase().endsWith(".gif")) {
+                            Ui.loadSticker(holder.ivMedia, m.mediaPath)
+                        } else {
+                            val bmp = decodeSampled(m.mediaPath, 900)
+                            if (bmp != null) holder.ivMedia.setImageBitmap(bmp) else holder.ivMedia.setImageDrawable(null)
+                        }
                         holder.ivMedia.setOnClickListener { showImageDialog(m) }
                         if (m.text.isNotBlank()) {
                             holder.text.visibility = View.VISIBLE
@@ -1756,13 +2584,39 @@ class ConversationActivity : BaseActivity() {
                             holder.text.visibility = View.GONE
                         }
                     }
-                    "doc", "audio" -> {
+                    "audio" -> {
+                        holder.sticker.visibility = View.GONE
+                        holder.sticker.setImageDrawable(null)
+                        holder.text.visibility = View.GONE
+                        holder.llFile.visibility = View.VISIBLE
+                        val playing = playingMsgId == m.id && audioPlayer?.isPlaying == true
+                        holder.tvFileIcon.text = if (playing) "❚❚" else "▶"
+                        holder.tvFileName.text = m.text.ifBlank { "Pesan suara" }
+                        holder.tvFileName.setTextColor(Ui.bubbleText(t))
+                        holder.tvFileSub.text = audioDurationText(m.mediaPath) +
+                            if (playing) " • sedang diputar…" else " • Ketuk untuk memutar"
+                        holder.tvFileSub.setTextColor(Ui.bubbleTime(t))
+                        holder.llFile.setOnClickListener { toggleAudio(m, holder.adapterPosition) }
+                    }
+                    "video" -> {
+                        holder.sticker.visibility = View.GONE
+                        holder.sticker.setImageDrawable(null)
+                        holder.text.visibility = View.GONE
+                        holder.llFile.visibility = View.VISIBLE
+                        holder.tvFileIcon.text = "🎥"
+                        holder.tvFileName.text = m.text.ifBlank { "Video" }
+                        holder.tvFileName.setTextColor(Ui.bubbleText(t))
+                        holder.tvFileSub.text = audioDurationText(m.mediaPath) + " • Ketuk untuk memutar"
+                        holder.tvFileSub.setTextColor(Ui.bubbleTime(t))
+                        holder.llFile.setOnClickListener { showVideoDialog(m) }
+                    }
+                    "doc" -> {
                         holder.sticker.visibility = View.GONE
                         holder.sticker.setImageDrawable(null)
                         holder.text.visibility = View.GONE
                         holder.llFile.visibility = View.VISIBLE
                         val f = File(m.mediaPath)
-                        holder.tvFileIcon.text = if (m.type == "audio") "🎵" else "📄"
+                        holder.tvFileIcon.text = "📄"
                         holder.tvFileName.text = m.text.ifBlank { f.name }
                         holder.tvFileName.setTextColor(Ui.bubbleText(t))
                         val sizeTxt = if (f.exists()) MessageCodec.formatSize(f.length()) else "File tidak ada di perangkat"
@@ -1826,10 +2680,59 @@ class ConversationActivity : BaseActivity() {
                 else -> ""
             }
             val editedSuffix = if (m.edited) " · Diedit " + Fmt.chatTime(m.editedAt) else ""
-            holder.time.text = if (mine) {
-                Fmt.chatTime(m.ts) + " ✓✓" + suffix + editedSuffix
+            val starSuffix = if (Store.isStarred(m.id)) " ★" else ""
+            if (mine) {
+                val ticks = when (m.status) {
+                    "read" -> " ✓✓"
+                    "delivered" -> " ✓✓"
+                    else -> " ✓"
+                }
+                val sb = SpannableStringBuilder(Fmt.chatTime(m.ts) + suffix + starSuffix + editedSuffix)
+                val tickStart = sb.length
+                sb.append(ticks)
+                if (m.status == "read") {
+                    sb.setSpan(
+                        ForegroundColorSpan(0xFF53BDEB.toInt()),
+                        tickStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                holder.time.text = sb
             } else {
-                Fmt.chatTime(m.ts) + suffix + editedSuffix
+                holder.time.text = Fmt.chatTime(m.ts) + suffix + starSuffix + editedSuffix
+            }
+        }
+
+        private fun bindReactions(holder: VH, m: Message) {
+            holder.llReactions.removeAllViews()
+            val map = Store.reactionsFor(m.id)
+            if (map.isEmpty()) {
+                holder.llReactions.visibility = View.GONE
+                return
+            }
+            holder.llReactions.visibility = View.VISIBLE
+            val dp = holder.itemView.resources.displayMetrics.density
+            val grouped = map.values.groupBy { it }
+            for ((emoji, phones) in grouped.entries.sortedByDescending { it.value.size }) {
+                val mineReacted = map[Store.phone] == emoji
+                val chip = TextView(holder.itemView.context).apply {
+                    text = "$emoji ${phones.size}"
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(0xFF111B21.toInt())
+                    setPadding((10 * dp).toInt(), (4 * dp).toInt(), (10 * dp).toInt(), (4 * dp).toInt())
+                    background = context.getDrawable(
+                        if (mineReacted) R.drawable.bg_chip_selected else R.drawable.bg_reaction_chip
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = (6 * dp).toInt(); topMargin = (2 * dp).toInt() }
+                    setOnClickListener {
+                        Store.setReaction(m.id, Store.phone, emoji)
+                        ChatClient.react(m.id, emoji)
+                        reload()
+                    }
+                }
+                holder.llReactions.addView(chip)
             }
         }
 
@@ -1994,6 +2897,8 @@ class ConversationActivity : BaseActivity() {
             val tvCallIcon: TextView = v.findViewById(R.id.tvCallIcon)
             val tvCallTitle: TextView = v.findViewById(R.id.tvCallTitle)
             val tvCallSub: TextView = v.findViewById(R.id.tvCallSub)
+            val tvSenderName: TextView = v.findViewById(R.id.tvSenderName)
+            val llReactions: LinearLayout = v.findViewById(R.id.llReactions)
             val time: TextView = v.findViewById(R.id.tvTime)
             val quoteBox: LinearLayout = v.findViewById(R.id.quoteBox)
             val quoteName: TextView = v.findViewById(R.id.tvQuoteName)
@@ -2009,39 +2914,68 @@ class ConversationActivity : BaseActivity() {
 
         private var emojis: List<String> = emptyList()
         private var files: List<File> = emptyList()
-        private var stickerMode = false
+        private var gifs: List<Pair<String, String>> = emptyList()
+        private var pickMode = "emoji"
 
         fun submitEmojis(list: List<String>) {
             emojis = list
-            stickerMode = false
+            pickMode = "emoji"
             notifyDataSetChanged()
         }
 
         fun submitStickers(list: List<File>) {
             files = list
-            stickerMode = true
+            pickMode = "sticker"
             notifyDataSetChanged()
         }
 
-        override fun getItemCount(): Int = if (stickerMode) files.size else emojis.size
+        fun submitGifs(list: List<Pair<String, String>>) {
+            gifs = list
+            pickMode = "gif"
+            notifyDataSetChanged()
+        }
+
+        override fun getItemCount(): Int = when (pickMode) {
+            "sticker" -> files.size
+            "gif" -> gifs.size
+            else -> emojis.size
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return if (viewType == 0) {
-                val v = layoutInflater.inflate(R.layout.item_emoji, parent, false)
-                EmojiVH(v)
-            } else {
-                val v = layoutInflater.inflate(R.layout.item_sticker_pick, parent, false)
-                StickerVH(v)
+            return when (viewType) {
+                0 -> EmojiVH(layoutInflater.inflate(R.layout.item_emoji, parent, false))
+                2 -> GifVH(layoutInflater.inflate(R.layout.item_gif_pick, parent, false))
+                else -> StickerVH(layoutInflater.inflate(R.layout.item_sticker_pick, parent, false))
             }
         }
 
-        override fun getItemViewType(position: Int): Int = if (stickerMode) 1 else 0
+        override fun getItemViewType(position: Int): Int = when (pickMode) {
+            "sticker" -> 1
+            "gif" -> 2
+            else -> 0
+        }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             if (holder is EmojiVH) {
                 val e = emojis[position]
                 holder.tv.text = e
                 holder.tv.setOnClickListener { insertEmoji(e) }
+            } else if (holder is GifVH) {
+                val (thumb, orig) = gifs[position]
+                holder.iv.tag = thumb
+                holder.iv.setImageBitmap(null)
+                holder.iv.contentDescription = orig
+                Thread {
+                    try {
+                        val req = Request.Builder().url(thumb).header("User-Agent", "SmartCalc/2.10").get().build()
+                        val bytes = OkHttpClient().newCall(req).execute().body?.bytes()
+                        val bmp = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                        runOnUiThread {
+                            if (holder.iv.tag == thumb && bmp != null) holder.iv.setImageBitmap(bmp)
+                        }
+                    } catch (_: Exception) {}
+                }.start()
+                holder.iv.setOnClickListener { sendGifUrl(orig) }
             } else if (holder is StickerVH) {
                 val f = files[position]
                 Ui.loadSticker(holder.iv, f.absolutePath)
@@ -2067,6 +3001,10 @@ class ConversationActivity : BaseActivity() {
 
         inner class StickerVH(v: View) : RecyclerView.ViewHolder(v) {
             val iv: ImageView = v.findViewById(R.id.ivSticker)
+        }
+
+        inner class GifVH(v: View) : RecyclerView.ViewHolder(v) {
+            val iv: ImageView = v.findViewById(R.id.ivGif)
         }
     }
 

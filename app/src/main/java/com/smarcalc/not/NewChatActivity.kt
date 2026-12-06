@@ -34,9 +34,7 @@ class NewChatActivity : BaseActivity() {
             )
             finish()
         }.also { contactsAdapter = it }
-        b.btnGroupRow.setOnClickListener {
-            Toast.makeText(this, "Grup segera hadir", Toast.LENGTH_SHORT).show()
-        }
+        b.btnGroupRow.setOnClickListener { showCreateGroupDialog() }
         b.btnCommunityRow.setOnClickListener {
             Toast.makeText(this, "Komunitas segera hadir", Toast.LENGTH_SHORT).show()
         }
@@ -49,6 +47,95 @@ class NewChatActivity : BaseActivity() {
             }
         }
         reloadContacts()
+    }
+
+    private var ownListener = false
+
+    override fun onResume() {
+        super.onResume()
+        ChatClient.listener = ::onNewChatEvent
+        ownListener = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (ownListener) {
+            ChatClient.listener = null
+            ownListener = false
+        }
+    }
+
+    private fun onNewChatEvent(type: String, data: org.json.JSONObject) {
+        if (type != "group-created") return
+        val g = data.optJSONObject("group") ?: return
+        val gid = g.optString("id")
+        if (gid.isBlank()) return
+        Store.addGroupContact(gid, g.optString("name").ifBlank { "Grup" })
+        Store.renameContact(gid, g.optString("name"))
+        val members = mutableListOf<String>()
+        val arr = g.optJSONArray("members") ?: org.json.JSONArray()
+        for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let { members.add(it) }
+        Store.setGroupMembers(gid, members)
+        Store.setGroupCreator(gid, g.optString("creator"))
+        Nav.open(
+            this,
+            Intent(this, ConversationActivity::class.java)
+                .putExtra(ConversationActivity.EXTRA_CONTACT_ID, gid)
+        )
+        finish()
+    }
+
+    private fun showCreateGroupDialog() {
+        if (!ChatClient.connected) {
+            Toast.makeText(this, "Belum terhubung ke server chat", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "Nama grup"
+            setSingleLine(true)
+        }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Grup baru")
+            .setMessage("Beri nama grup, lalu pilih anggotanya.")
+            .setView(input)
+            .setPositiveButton("Lanjut") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    Toast.makeText(this, "Nama grup kosong", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                showGroupMemberPicker(name)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showGroupMemberPicker(groupName: String) {
+        val members = Store.allContacts().filter {
+            it.phone.isNotBlank() && !Store.isGroup(it.id) && it.phone != Store.phone
+        }
+        if (members.isEmpty()) {
+            Toast.makeText(this, "Belum ada kontak untuk ditambahkan", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val chosen = mutableSetOf<String>()
+        val names = members.map { it.name }.toTypedArray()
+        val checked = BooleanArray(members.size)
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Tambah anggota")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                if (isChecked) chosen.add(members[which].phone) else chosen.remove(members[which].phone)
+            }
+            .setPositiveButton("Buat grup") { _, _ ->
+                if (chosen.isEmpty()) {
+                    Toast.makeText(this, "Pilih minimal satu anggota", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                ChatClient.createGroup(groupName, chosen.toList())
+                Toast.makeText(this, "Membuat grup…", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun add() {

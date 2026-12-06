@@ -90,6 +90,22 @@
             android:textSize="13sp" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/tvViewsPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="96dp"
+        android:background="@drawable/bg_done_dark"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="8dp"
+        android:text="👁 0"
+        android:textColor="#FFFFFFFF"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+
     <View
         android:id="@+id/zonePrev"
         android:layout_width="120dp"
@@ -196,6 +212,34 @@
             android:textColor="#FFFFFFFF"
             android:textColorHint="#FF8696A0"
             android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/btnQr1"
+            android:layout_width="48dp"
+            android:layout_height="50dp"
+            android:layout_marginStart="8dp"
+            android:gravity="center"
+            android:text="😍"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/btnQr2"
+            android:layout_width="48dp"
+            android:layout_height="50dp"
+            android:gravity="center"
+            android:text="😂"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/btnQr3"
+            android:layout_width="48dp"
+            android:layout_height="50dp"
+            android:gravity="center"
+            android:text="😮"
+            android:textSize="24sp" />
+
+
+
 
         <TextView
             android:id="@+id/btnLike"

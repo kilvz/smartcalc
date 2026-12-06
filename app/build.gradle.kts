@@ -11,8 +11,8 @@ android {
         applicationId = "com.smarcalc.not"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "2.9.1"
+        versionCode = 13
+        versionName = "2.10"
     }
 
     // APK per-ABI supaya unduhan lebih kecil (arm64 ~15 MB) + satu universal.

@@ -14,6 +14,19 @@
         android:paddingHorizontal="10dp"
         android:paddingVertical="6dp">
 
+        <TextView
+            android:id="@+id/tvSenderName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="2dp"
+            android:maxWidth="260dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="#FF25D366"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/quoteBox"
             android:layout_width="wrap_content"
@@ -303,6 +316,14 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/llReactions"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tvTime"

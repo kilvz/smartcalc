@@ -122,6 +122,10 @@ class StatusViewerActivity : BaseActivity() {
         b.zoneNext.setOnClickListener { next() }
         b.btnPlayVoice.setOnClickListener { togglePlay() }
         b.btnLike.setOnClickListener { toggleLike() }
+        b.btnQr1.setOnClickListener { reactStatus("😍") }
+        b.btnQr2.setOnClickListener { reactStatus("😂") }
+        b.btnQr3.setOnClickListener { reactStatus("😮") }
+        b.tvViewsPill.setOnClickListener { showViewersDialog() }
         b.btnStatusMore.setOnClickListener { showMore() }
         b.etReply.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
@@ -133,6 +137,82 @@ class StatusViewerActivity : BaseActivity() {
 
         buildSegments()
         showCurrent()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ChatClient.listener = ::onViewerEvent
+        ChatClient.fetchStatuses()
+        updateViewsPill()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (ChatClient.listener == ::onViewerEvent) ChatClient.listener = null
+    }
+
+    private fun onViewerEvent(type: String, data: org.json.JSONObject) {
+        when (type) {
+            "status-viewed" -> {
+                Store.addStatusView(data.optString("statusId"), data.optString("from"), data.optString("emoji"))
+                updateViewsPill()
+            }
+            "status-list" -> {
+                val viewsObj = data.optJSONObject("views") ?: return
+                val vmap = mutableMapOf<String, List<com.smarcalc.not.data.StatusView>>()
+                val vks = viewsObj.keys()
+                while (vks.hasNext()) {
+                    val sid = vks.next()
+                    val arr = viewsObj.optJSONArray(sid) ?: continue
+                    val list = mutableListOf<com.smarcalc.not.data.StatusView>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        list.add(com.smarcalc.not.data.StatusView(o.optString("from"), o.optLong("ts", 0L), o.optString("emoji")))
+                    }
+                    if (list.isNotEmpty()) vmap[sid] = list
+                }
+                if (vmap.isNotEmpty()) Store.replaceStatusViews(vmap)
+                updateViewsPill()
+            }
+        }
+    }
+
+    private fun updateViewsPill() {
+        if (!mine || index !in items.indices) {
+            b.tvViewsPill.visibility = View.GONE
+            return
+        }
+        val count = Store.viewsFor(items[index].id).size
+        b.tvViewsPill.text = "👁 $count"
+        b.tvViewsPill.visibility = if (count > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun reactStatus(emoji: String) {
+        if (mine || index !in items.indices) return
+        val item = items[index]
+        if (item.id.isBlank()) return
+        ChatClient.sendStatusView(item.id, emoji)
+        Toast.makeText(this, "Reaksi $emoji terkirim", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showViewersDialog() {
+        if (index !in items.indices) return
+        val viewers = Store.viewsFor(items[index].id)
+        if (viewers.isEmpty()) {
+            Toast.makeText(this, "Belum ada yang melihat", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val lines = viewers.sortedByDescending { it.ts }.map { v ->
+            val name = v.phone.takeIf { it == Store.phone }?.let { "Anda" }
+                ?: Store.contactByPhone(v.phone)?.name ?: v.phone
+            val emoji = v.emoji.ifBlank { "👁" }
+            "$emoji $name • ${Fmt.recentTime(v.ts)}"
+        }
+        Dialogs.builder(this)
+            .setTitle("Dilihat oleh (${viewers.size})")
+            .setMessage(lines.joinToString("\n"))
+            .setPositiveButton("Tutup", null)
+            .show()
     }
 
     override fun onDestroy() {
@@ -262,6 +342,10 @@ class StatusViewerActivity : BaseActivity() {
 
         b.tvName.text = displayName
         b.tvTime.text = Fmt.recentTime(item.ts)
+        if (!mine && item.id.isNotBlank()) ChatClient.sendStatusView(item.id, "")
+        updateViewsPill()
+        if (!mine && item.id.isNotBlank()) ChatClient.sendStatusView(item.id, "")
+        updateViewsPill()
         b.avatarHeader.text = Fmt.initial(displayName.ifBlank { "?" })
 
         // Reset semua segmen
@@ -345,9 +429,9 @@ class StatusViewerActivity : BaseActivity() {
         liked = !liked
         b.btnLike.setTextColor(if (liked) Color.parseColor("#FFFF6B81") else Color.WHITE)
         if (liked) {
-            Toast.makeText(this, "Disukai ❤", Toast.LENGTH_SHORT).show()
-            if (!mine && phone.isNotBlank()) {
-                ChatClient.send(phone, "❤", 0L, 0, "", "text", "")
+            Toast.makeText(this, "Disukai ❤️", Toast.LENGTH_SHORT).show()
+            if (!mine && index in items.indices && items[index].id.isNotBlank()) {
+                ChatClient.sendStatusView(items[index].id, "❤️")
             }
         }
     }
@@ -357,6 +441,8 @@ class StatusViewerActivity : BaseActivity() {
         if (mine) {
             popup.menu.add(0, 1, 0, "Hapus status")
             popup.menu.add(0, 2, 1, "Bagikan status")
+            popup.menu.add(0, 5, 2, "Dilihat oleh")
+            popup.menu.add(0, 5, 2, "Dilihat oleh")
         } else {
             popup.menu.add(0, 3, 0, "Bisukan status")
             if (contactId.isNotBlank()) popup.menu.add(0, 4, 1, "Buka chat")
@@ -382,6 +468,8 @@ class StatusViewerActivity : BaseActivity() {
                         .show()
                 }
                 2 -> shareCurrent()
+                5 -> showViewersDialog()
+                5 -> showViewersDialog()
                 3 -> {
                     if (contactId.isNotBlank()) {
                         Store.setMuted(contactId, true)

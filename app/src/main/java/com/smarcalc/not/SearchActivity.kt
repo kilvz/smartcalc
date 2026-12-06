@@ -35,9 +35,7 @@ class SearchActivity : BaseActivity() {
         b.allRecycler.adapter = allAdapter
 
         b.btnBack.setOnClickListener { Nav.close(this) }
-        b.rowCallLink.setOnClickListener {
-            Toast.makeText(this, "Link panggilan segera hadir", Toast.LENGTH_SHORT).show()
-        }
+        b.rowCallLink.setOnClickListener { showCallLinkDialog() }
         b.rowNewContact.setOnClickListener {
             Nav.open(this, Intent(this, NewChatActivity::class.java))
         }
@@ -51,6 +49,41 @@ class SearchActivity : BaseActivity() {
         })
         b.etQuery.requestFocus()
         refresh()
+    }
+
+    private fun showCallLinkDialog() {
+        if (Store.phone.isBlank()) {
+            Toast.makeText(this, "Nomor Anda belum diatur", Toast.LENGTH_SHORT).show()
+            return
+        }
+        com.smarcalc.not.util.Dialogs.builder(this)
+            .setTitle("Buat link panggilan")
+            .setSingleChoiceItems(arrayOf("Panggilan suara", "Panggilan video"), 1) { d, which ->
+                d.dismiss()
+                val video = which == 1
+                val link = "smarcalc://call/start?phone=" +
+                    java.net.URLEncoder.encode(Store.phone, "UTF-8") +
+                    "&video=" + if (video) "1" else "0"
+                com.smarcalc.not.util.Dialogs.builder(this)
+                    .setTitle("Link panggilan")
+                    .setMessage(link + "\n\nSiapa pun yang membuka link ini (setelah memasukkan PIN) akan langsung menelepon nomor Anda lewat SmartCalc.")
+                    .setPositiveButton("Salin link") { _, _ ->
+                        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("link panggilan", link))
+                        Toast.makeText(this, "Link disalin", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Bagikan") { _, _ ->
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, link)
+                        }
+                        startActivity(Intent.createChooser(send, "Bagikan link panggilan"))
+                    }
+                    .setNegativeButton("Tutup", null)
+                    .show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     override fun onResume() {

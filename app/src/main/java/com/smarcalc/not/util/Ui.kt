@@ -30,7 +30,22 @@ object Ui {
         root.findViewById<View>(R.id.navBar)?.setBackgroundColor(t.header)
         root.findViewById<View>(R.id.pickerPanel)?.setBackgroundColor(if (t.dark) t.inputBar else Color.WHITE)
         root.findViewById<View>(R.id.recycler)?.setBackgroundColor(t.chatBg)
-        if (root.findViewById<View>(R.id.pickerPanel) != null && t.dark) {
+        val customWall = Store.wallpaperPath.takeIf { it.isNotBlank() && java.io.File(it).exists() }
+        if (customWall != null) {
+            try {
+                val bmp = android.graphics.BitmapFactory.decodeFile(customWall)
+                if (bmp != null) {
+                    val tile = android.graphics.drawable.BitmapDrawable(activity.resources, bmp).apply {
+                        setTileModeXY(android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+                        gravity = android.view.Gravity.CENTER
+                    }
+                    root.findViewById<View>(R.id.recycler)?.background =
+                        android.graphics.drawable.LayerDrawable(
+                            arrayOf(android.graphics.drawable.ColorDrawable(t.chatBg), tile)
+                        )
+                }
+            } catch (_: Exception) {}
+        } else if (root.findViewById<View>(R.id.pickerPanel) != null && t.dark) {
             root.findViewById<View>(R.id.recycler)?.background = wallpaper(activity, t.chatBg)
         }
         root.findViewById<View>(R.id.tvEmpty)?.let {
@@ -118,6 +133,36 @@ object Ui {
 
     fun bubbleTime(theme: ChatTheme): Int =
         if (theme.dark) 0xFF8696A0.toInt() else theme.textSecondary
+
+    private val avatarCache = mutableMapOf<String, android.graphics.drawable.Drawable>()
+
+    /** Drawable avatar lingkaran dari file foto (cache), atau null bila tidak ada foto. */
+    fun avatarDrawable(ctx: android.content.Context, photoPath: String): android.graphics.drawable.Drawable? {
+        if (photoPath.isBlank()) return null
+        val key = photoPath + "_" + java.io.File(photoPath).lastModified()
+        avatarCache[key]?.let { return it }
+        return try {
+            val bmp = android.graphics.BitmapFactory.decodeFile(photoPath) ?: return null
+            val size = minOf(bmp.width, bmp.height)
+            val x = (bmp.width - size) / 2
+            val y = (bmp.height - size) / 2
+            val cropped = android.graphics.Bitmap.createBitmap(bmp, x, y, size, size)
+            val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(out)
+            val clip = android.graphics.Paint().apply { isAntiAlias = true }
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, clip)
+            val xfer = android.graphics.Paint().apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+                isAntiAlias = true
+            }
+            canvas.drawBitmap(cropped, 0f, 0f, xfer)
+            val d = android.graphics.drawable.BitmapDrawable(ctx.resources, out)
+            avatarCache[key] = d
+            d
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun loadSticker(iv: ImageView, path: String) {
         val ctx = iv.context

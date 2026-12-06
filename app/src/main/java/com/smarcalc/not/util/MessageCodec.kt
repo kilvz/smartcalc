@@ -18,7 +18,7 @@ object MessageCodec {
     fun mediaDir(ctx: Context): File = File(ctx.filesDir, "media").apply { mkdirs() }
     fun statusDir(ctx: Context): File = File(ctx.filesDir, "status").apply { mkdirs() }
 
-    val FILE_TYPES = setOf("sticker", "image", "doc", "audio")
+    val FILE_TYPES = setOf("sticker", "image", "doc", "audio", "video")
     val JSON_TYPES = setOf("poll", "event", "location", "contact", "call")
 
     fun guessExt(bytes: ByteArray, fallback: String = "bin"): String {
@@ -121,6 +121,54 @@ object MessageCodec {
         else -> android.graphics.Typeface.DEFAULT
     }
 
+    /** Simpan media masuk ke galeri publik (Pictures/Movies/Music SmartCalc) bila diizinkan. */
+    fun saveToPublicGallery(ctx: Context, file: File, type: String) {
+        try {
+            if (!file.exists()) return
+            val ext = file.extension.lowercase()
+            val isVideo = type == "doc" && ext in setOf("mp4", "mkv", "webm", "3gp", "mov", "avi")
+            val isAudio = type == "audio"
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                ?: when {
+                    isVideo -> "video/mp4"
+                    isAudio -> "audio/mp4"
+                    else -> "image/jpeg"
+                }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val collection = when {
+                    isVideo -> android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    isAudio -> android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    else -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                val relPath = when {
+                    isVideo -> "Movies/SmartCalc"
+                    isAudio -> "Music/SmartCalc"
+                    else -> "Pictures/SmartCalc"
+                }
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = ctx.contentResolver.insert(collection, values) ?: return
+                ctx.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                val done = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                ctx.contentResolver.update(uri, done, null, null)
+            } else {
+                val kind = when {
+                    isVideo -> android.os.Environment.DIRECTORY_MOVIES
+                    isAudio -> android.os.Environment.DIRECTORY_MUSIC
+                    else -> android.os.Environment.DIRECTORY_PICTURES
+                }
+                val dir = File(android.os.Environment.getExternalStoragePublicDirectory(kind), "SmartCalc").apply { mkdirs() }
+                file.copyTo(File(dir, file.name), overwrite = true)
+            }
+        } catch (_: Exception) {}
+    }
+
     fun jsonOrNull(s: String): JSONObject? = try {
         if (s.isBlank()) null else JSONObject(s)
     } catch (_: Exception) {
@@ -133,6 +181,7 @@ object MessageCodec {
         "image" -> if (text.isNotBlank()) "📷 $text" else "📷 Foto"
         "doc" -> "📄 ${text.ifBlank { "Dokumen" }}"
         "audio" -> "🎵 ${text.ifBlank { "Audio" }}"
+        "video" -> "🎥 ${text.ifBlank { "Video" }}"
         "location" -> "📍 ${text.ifBlank { "Lokasi" }}"
         "contact" -> "👤 ${text.ifBlank { "Kontak" }}"
         "poll" -> "📊 ${text.ifBlank { "Polling" }}"

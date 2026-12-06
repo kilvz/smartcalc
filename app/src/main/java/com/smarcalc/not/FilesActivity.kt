@@ -33,7 +33,7 @@ class FilesActivity : BaseActivity() {
     private val pickGallery = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val uri = uris.firstOrNull() ?: return@registerForActivityResult
         val mime = contentResolver.getType(uri) ?: ""
-        finishWith(uri, if (mime.startsWith("video")) "doc" else "image")
+        finishWith(uri, if (mime.startsWith("video")) "video" else "image")
     }
     private val pickAudio = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) finishWith(uri, "audio")

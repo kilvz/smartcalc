@@ -18,7 +18,12 @@ import com.smarcalc.not.databinding.ActivitySubSettingsBinding
 import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.util.Crypto
 import com.smarcalc.not.util.Dialogs
+import com.smarcalc.not.util.Fmt
+import com.smarcalc.not.util.MessageCodec
 import com.smarcalc.not.util.Nav
+import com.smarcalc.not.util.Ui
+import java.io.File
+import java.io.FileOutputStream
 
 class SubSettingsActivity : BaseActivity() {
 
@@ -30,6 +35,28 @@ class SubSettingsActivity : BaseActivity() {
 
     private lateinit var b: ActivitySubSettingsBinding
     private var page = "profil"
+
+    private val pickWallpaper = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) setWallpaper(uri)
+    }
+    private val exportBackupLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) exportBackup(uri)
+    }
+    private val importBackupLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) importBackup(uri)
+    }
+
+    private val pickProfilePhoto = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) compressAndSetProfile(uri)
+    }
 
     private val ttlLabels = listOf(
         "Nonaktif", "30 detik", "1 menit", "3 menit", "5 menit",
@@ -57,6 +84,8 @@ class SubSettingsActivity : BaseActivity() {
             "notif" -> "Notifikasi"
             "tema" -> "Tema"
             "chat" -> "Chat"
+            "lists" -> "Daftar"
+            "storage" -> "Penyimpanan"
             else -> "Profil"
         }
         buildPage()
@@ -205,8 +234,50 @@ class SubSettingsActivity : BaseActivity() {
             "notif" -> buildNotif()
             "tema" -> buildTheme()
             "chat" -> buildChats()
+            "lists" -> buildLists()
+            "storage" -> buildStorage()
             else -> buildProfile()
         }
+    }
+
+    private fun compressAndSetProfile(uri: android.net.Uri) {
+        Thread {
+            try {
+                val copied = MessageCodec.copyUriToFile(this, uri) ?: run {
+                    runOnUiThread { toast("Gagal membaca foto") }
+                    return@Thread
+                }
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(copied.absolutePath, opts)
+                var sample = 1
+                while (opts.outWidth / sample > 512 || opts.outHeight / sample > 512) sample *= 2
+                var bmp = android.graphics.BitmapFactory.decodeFile(
+                    copied.absolutePath,
+                    android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                )
+                if (bmp == null) {
+                    runOnUiThread { toast("Gagal membaca foto") }
+                    return@Thread
+                }
+                val size = minOf(bmp.width, bmp.height)
+                val cropped = android.graphics.Bitmap.createBitmap(
+                    bmp, (bmp.width - size) / 2, (bmp.height - size) / 2, size, size
+                )
+                val scaled = android.graphics.Bitmap.createScaledBitmap(cropped, 256, 256, true)
+                val dir = File(filesDir, "profiles").apply { mkdirs() }
+                val out = File(dir, "me.jpg")
+                FileOutputStream(out).use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }
+                val about = Store.profileFor(Store.phone).about
+                Store.setProfile(Store.phone, out.absolutePath, about)
+                ChatClient.updateProfile(MessageCodec.base64File(out), about)
+                runOnUiThread {
+                    toast("Foto profil diperbarui")
+                    buildPage()
+                }
+            } catch (_: Exception) {
+                runOnUiThread { toast("Gagal memperbarui foto") }
+            }
+        }.start()
     }
 
     private fun buildProfile() {
@@ -230,6 +301,39 @@ class SubSettingsActivity : BaseActivity() {
                     toast(obj?.optString("error") ?: "Gagal mengganti nama di server")
                 }
             }
+        }
+        section("Foto & Tentang")
+        val curProfile = Store.profileFor(Store.phone)
+        val avatarTv = TextView(this).apply {
+            text = Fmt.initial(Store.userName.ifBlank { Store.phone.ifBlank { "S" } })
+            gravity = Gravity.CENTER
+            textSize = 30f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = resources.getDrawable(R.drawable.bg_avatar, theme)
+            layoutParams = LinearLayout.LayoutParams(dp(84), dp(84)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(16)
+            }
+        }
+        Ui.avatarDrawable(this, curProfile.photo)?.let {
+            avatarTv.background = it
+            avatarTv.text = ""
+        }
+        b.pageRoot.addView(avatarTv)
+        actionButton("Ganti foto profil") {
+            pickProfilePhoto.launch(arrayOf("image/*"))
+        }
+        val etAbout = input("Tentang Anda (maks 140 karakter)", curProfile.about)
+        actionButton("Simpan tentang") {
+            val about = etAbout.text.toString().trim().take(140)
+            val cur = Store.profileFor(Store.phone)
+            Store.setProfile(Store.phone, cur.photo, about)
+            val photoB64 = cur.photo.takeIf { it.isNotBlank() && File(it).exists() }
+                ?.let { MessageCodec.base64File(File(it)) } ?: ""
+            ChatClient.updateProfile(photoB64, about)
+            toast("Tentang diperbarui")
+            buildPage()
         }
         section("Bagikan")
         row("Bagikan profil saya", "Kirim nama & server SmartCalc") {
@@ -481,7 +585,343 @@ class SubSettingsActivity : BaseActivity() {
                 buildPage()
             }
         }
+
+        section("Wallpaper chat")
+        row(
+            "Pilih dari galeri",
+            if (Store.wallpaperPath.isBlank()) "Wallpaper bawaan" else "Wallpaper kustom terpasang"
+        ) {
+            pickWallpaper.launch(arrayOf("image/*"))
+        }
+        row("Wallpaper bawaan", "Hapus wallpaper kustom") {
+            Store.wallpaperPath = ""
+            Store.save()
+            Ui.applyChat(this, b.root)
+            toast("Wallpaper bawaan dipakai")
+            buildPage()
+        }
+        section("Ikon aplikasi")
+        val iconChoices = listOf(
+            "default" to "Kalkulator (bawaan)",
+            "chat" to "Chat hijau",
+            "dark" to "Gelap"
+        )
+        for ((key, label) in iconChoices) {
+            row(label, if (Store.appIcon == key) "Dipakai ✓" else "") {
+                applyAppIcon(key)
+                buildPage()
+            }
+        }
+        section("Aksesibilitas")
+        switchRow("Kontras tinggi", "Teks lebih terang dan terbaca", Store.highContrast) { v ->
+            Store.highContrast = v
+            Store.save()
+            Ui.applyChat(this, b.root)
+            toast(if (v) "Kontras tinggi aktif" else "Kontras tinggi nonaktif")
+        }
+        switchRow("Kurangi animasi", "Nonaktifkan animasi pesan masuk", Store.reduceAnim) { v ->
+            Store.reduceAnim = v
+            Store.save()
+            toast(if (v) "Animasi pesan dikurangi" else "Animasi pesan normal")
+        }
     }
+
+    private fun buildLists() {
+        section("Daftar kustom")
+        b.pageRoot.addView(TextView(this).apply {
+            text = "Daftar yang kamu buat menjadi chip filter di atas tab Chat."
+            textSize = 13f
+            setTextColor(Color.parseColor("#FF8696A0"))
+            setPadding(dp(20), dp(10), dp(20), dp(12))
+        })
+        actionButton("+ Buat daftar baru") { showCreateListDialog() }
+        section("Daftar kamu")
+        row("Belum dibaca", "Preset") {
+            toast("Gunakan chip Belum dibaca di tab Chat")
+        }
+        row("Favorit", "Tambah orang atau grup") { showFavoritesEditor() }
+        row("Grup", "Preset") {
+            toast("Gunakan chip Grup di tab Chat")
+        }
+        val customs = Store.customLists()
+        if (customs.isEmpty()) {
+            row("Belum ada daftar kustom", "")
+        }
+        for (list in customs) {
+            row(list.name, "${list.ids.size} chat") { showListOptions(list.id, list.name) }
+        }
+    }
+
+    private fun showListOptions(listId: String, name: String) {
+        Dialogs.builder(this)
+            .setTitle(name)
+            .setItems(arrayOf("Ubah nama", "Hapus daftar")) { _, which ->
+                if (which == 0) {
+                    val input = EditText(this).apply {
+                        setText(name)
+                        setSelection(name.length)
+                        setSingleLine(true)
+                    }
+                    Dialogs.builder(this)
+                        .setTitle("Ubah nama daftar")
+                        .setView(input)
+                        .setPositiveButton("Simpan") { _, _ ->
+                            val n = input.text.toString().trim()
+                            if (n.isNotEmpty()) {
+                                Store.renameCustomList(listId, n)
+                                buildPage()
+                            }
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                } else {
+                    Dialogs.builder(this)
+                        .setTitle("Hapus daftar")
+                        .setMessage("Daftar \"$name\" dihapus? Chat di dalamnya tidak ikut terhapus.")
+                        .setPositiveButton("Hapus") { _, _ ->
+                            Store.deleteCustomList(listId)
+                            buildPage()
+                        }
+                        .setNegativeButton("Batal", null)
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun showCreateListDialog() {
+        val input = EditText(this).apply {
+            hint = "Nama daftar (mis. Keluarga)"
+            setSingleLine(true)
+        }
+        Dialogs.builder(this)
+            .setTitle("Buat daftar baru")
+            .setView(input)
+            .setPositiveButton("Lanjut") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isEmpty()) {
+                    toast("Nama daftar kosong")
+                    return@setPositiveButton
+                }
+                showMemberPickerDialog(name)
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showMemberPickerDialog(listName: String) {
+        val contacts = Store.allContacts().filter { !Store.isGroup(it.id) }
+        if (contacts.isEmpty()) {
+            Store.addCustomList(listName, emptyList())
+            buildPage()
+            return
+        }
+        val chosen = mutableSetOf<String>()
+        val names = contacts.map { it.name }.toTypedArray()
+        val checked = BooleanArray(contacts.size)
+        Dialogs.builder(this)
+            .setTitle("Pilih anggota: $listName")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                if (isChecked) chosen.add(contacts[which].id) else chosen.remove(contacts[which].id)
+            }
+            .setPositiveButton("Buat") { _, _ ->
+                Store.addCustomList(listName, chosen.toList())
+                toast("Daftar $listName dibuat (${chosen.size} chat)")
+                buildPage()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showFavoritesEditor() {
+        val contacts = Store.allContacts().filter { !Store.isGroup(it.id) }
+        if (contacts.isEmpty()) {
+            toast("Belum ada kontak")
+            return
+        }
+        val names = contacts.map { it.name }.toTypedArray()
+        val checked = BooleanArray(contacts.size) { Store.isFavorite(contacts[it].id) }
+        Dialogs.builder(this)
+            .setTitle("Favorit")
+            .setMessage("Centang untuk menambahkan ke favorit (chip Favorit di tab Chat).")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                Store.setFavorite(contacts[which].id, isChecked)
+            }
+            .setPositiveButton("Selesai") { _, _ -> buildPage() }
+            .setNegativeButton("Tutup", null)
+            .show()
+    }
+
+    private fun dirSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.walkTopDown().forEach { if (it.isFile) total += it.length() }
+        return total
+    }
+
+    private fun buildStorage() {
+        section("Penyimpanan perangkat")
+        val mediaSize = dirSize(File(filesDir, "media"))
+        val stickerSize = dirSize(File(filesDir, "stickers"))
+        val statusSize = dirSize(File(filesDir, "status"))
+        val profileSize = dirSize(File(filesDir, "profiles"))
+        val cacheSize = dirSize(cacheDir)
+        row("Media chat", MessageCodec.formatSize(mediaSize))
+        row("Stiker", MessageCodec.formatSize(stickerSize))
+        row("Status", MessageCodec.formatSize(statusSize))
+        row("Profil & wallpaper", MessageCodec.formatSize(profileSize + Store.wallpaperPath.let { if (it.isBlank()) 0L else File(it).length() }))
+        row("Cache sementara", MessageCodec.formatSize(cacheSize))
+        actionButton("Bersihkan cache") {
+            try { cacheDir.deleteRecursively() } catch (_: Exception) {}
+            toast("Cache dibersihkan")
+            buildPage()
+        }
+        section("Per chat (media)")
+        val perChat = Store.allContacts().map { c ->
+            val size = Store.messagesFor(c.id).sumOf { m ->
+                if (m.type in setOf("image", "doc", "audio", "sticker")) File(m.mediaPath).length() else 0L
+            }
+            c to size
+        }.filter { it.second > 0 }.sortedByDescending { it.second }
+        if (perChat.isEmpty()) {
+            row("Belum ada media lokal", "")
+        }
+        for ((c, size) in perChat) {
+            row(c.name, MessageCodec.formatSize(size)) {
+                Dialogs.builder(this)
+                    .setTitle("Penyimpanan ${c.name}")
+                    .setMessage("Media lokal chat ini memakai ${MessageCodec.formatSize(size)}. Hapus salinan lokalnya?")
+                    .setPositiveButton("Hapus media") { _, _ ->
+                        var removed = 0
+                        for (m in Store.messagesFor(c.id)) {
+                            if (m.type in setOf("image", "doc", "audio", "sticker") && File(m.mediaPath).delete()) removed++
+                        }
+                        toast("$removed file dihapus")
+                        buildPage()
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun setWallpaper(uri: android.net.Uri) {
+        Thread {
+            try {
+                val copied = MessageCodec.copyUriToFile(this, uri) ?: run {
+                    runOnUiThread { toast("Gagal membaca gambar") }
+                    return@Thread
+                }
+                val dir = File(filesDir, "wallpaper").apply { mkdirs() }
+                val out = File(dir, "bg.jpg")
+                copied.copyTo(out, overwrite = true)
+                Store.wallpaperPath = out.absolutePath
+                Store.save()
+                runOnUiThread {
+                    Ui.applyChat(this, b.root)
+                    toast("Wallpaper chat diperbarui")
+                    buildPage()
+                }
+            } catch (_: Exception) {
+                runOnUiThread { toast("Gagal memasang wallpaper") }
+            }
+        }.start()
+    }
+
+    private fun applyAppIcon(key: String) {
+        try {
+            val pm = packageManager
+            fun setEnabled(className: String, enabled: Boolean) {
+                pm.setComponentEnabledSetting(
+                    android.content.ComponentName(packageName, className),
+                    if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+            }
+            val main = CalculatorActivity::class.java.name
+            val altChat = "$packageName.AltChatIcon"
+            val altDark = "$packageName.AltDarkIcon"
+            setEnabled(main, key == "default")
+            setEnabled(altChat, key == "chat")
+            setEnabled(altDark, key == "dark")
+            Store.appIcon = key
+            Store.save()
+            toast("Ikon aplikasi diperbarui — cek di launcher")
+        } catch (_: Exception) {
+            toast("Gagal mengganti ikon aplikasi")
+        }
+    }
+
+    private fun exportBackup(uri: android.net.Uri) {
+        Thread {
+            try {
+                Store.save()
+                val stateJson = getSharedPreferences("smartcalc_state", MODE_PRIVATE).getString("state", "") ?: ""
+                val out = contentResolver.openOutputStream(uri) ?: throw Exception("no stream")
+                java.util.zip.ZipOutputStream(out).use { zip ->
+                    zip.putNextEntry(java.util.zip.ZipEntry("backup.json"))
+                    zip.write(stateJson.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    for (dirName in listOf("media", "stickers", "status", "profiles", "wallpaper")) {
+                        val d = File(filesDir, dirName)
+                        if (!d.exists()) continue
+                        d.walkTopDown().filter { it.isFile }.forEach { f ->
+                            val rel = f.relativeTo(filesDir).path
+                            zip.putNextEntry(java.util.zip.ZipEntry(rel))
+                            f.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
+                    }
+                }
+                runOnUiThread { toast("Backup disimpan") }
+            } catch (_: Exception) {
+                runOnUiThread { toast("Gagal membuat backup") }
+            }
+        }.start()
+    }
+
+    private fun importBackup(uri: android.net.Uri) {
+        Thread {
+            try {
+                var stateJson = ""
+                val input = contentResolver.openInputStream(uri) ?: throw Exception("no stream")
+                java.util.zip.ZipInputStream(input).use { zip ->
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        val name = entry.name
+                        if (name == "backup.json") {
+                            stateJson = zip.readBytes().toString(Charsets.UTF_8)
+                        } else if (listOf("media/", "stickers/", "status/", "profiles/", "wallpaper/").any { name.startsWith(it) }) {
+                            val outFile = File(filesDir, name)
+                            val canonicalDir = filesDir.canonicalPath
+                            if (outFile.canonicalPath.startsWith(canonicalDir)) {
+                                outFile.parentFile?.mkdirs()
+                                outFile.outputStream().use { zip.copyTo(it) }
+                            } else {
+                                zip.readBytes()
+                            }
+                        } else {
+                            zip.readBytes()
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                }
+                if (stateJson.isBlank()) throw Exception("backup.json tidak ditemukan")
+                getSharedPreferences("smartcalc_state", MODE_PRIVATE).edit().putString("state", stateJson).commit()
+                runOnUiThread {
+                    Toast.makeText(this, "Backup dipulihkan. Aplikasi dimulai ulang…", Toast.LENGTH_LONG).show()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }, 800)
+                }
+            } catch (_: Exception) {
+                runOnUiThread { toast("Gagal memulihkan backup") }
+            }
+        }.start()
+    }
+
 
     private fun buildChats() {
         section("Chat")
@@ -493,6 +933,19 @@ class SubSettingsActivity : BaseActivity() {
         }
         row("Tema chat", Themes.byId(Store.themeId).label) {
             startActivity(intent(this, "tema"))
+        }
+        row("Daftar", "Filter chat kustom") {
+            startActivity(intent(this, "lists"))
+        }
+        row("Penyimpanan", "Ukuran media per chat") {
+            startActivity(intent(this, "storage"))
+        }
+        section("Backup")
+        actionButton("Ekspor backup") {
+            exportBackupLauncher.launch("smartcalc-backup.zip")
+        }
+        actionButton("Pulihkan backup") {
+            importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
         }
         section("Data panggilan")
         row("Hapus semua log panggilan", "${Store.callLogs().size} entri") {

@@ -39,6 +39,32 @@
             </intent-filter>
         </activity>
 
+        <activity-alias
+            android:name=".AltChatIcon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_alt_chat"
+            android:label="SmartCalc"
+            android:targetActivity=".CalculatorActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".AltDarkIcon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_alt_dark"
+            android:label="SmartCalc"
+            android:targetActivity=".CalculatorActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".ChatListActivity"
             android:exported="false"
@@ -104,6 +130,18 @@
             android:theme="@style/Theme.SmartCalc.Calculator" />
 
         <activity
+            android:name=".ContactInfoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.SmartCalc.Calculator" />
+
+        <activity
+            android:name=".StarredActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.SmartCalc.Calculator" />
+
+        <activity
             android:name=".SearchActivity"
             android:exported="false"
             android:screenOrientation="portrait"
@@ -113,6 +151,22 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".CallLinkActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.SmartCalc.Calculator">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="call"
+                    android:path="/start"
+                    android:scheme="smarcalc" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".CallActivity"

@@ -61,6 +61,9 @@ object ChatClient {
 
             s.on(Socket.EVENT_CONNECT) {
                 s.emit("register", phone)
+                s.emit("presence-fetch", JSONObject())
+                s.emit("profile-fetch", JSONObject())
+                s.emit("group-fetch", JSONObject())
                 connected = true
                 emitToUi("connect", JSONObject())
             }
@@ -70,6 +73,9 @@ object ChatClient {
             }
             for (event in listOf(
                 "message", "typing", "online", "message-deleted", "message-viewed", "message-edited", "poll-updated",
+                "message-reacted", "message-delivered", "message-read",
+                "status-viewed", "profile-updated", "profile-list",
+                "group-created", "group-updated", "group-removed", "group-list",
                 "status-updated", "status-list", "status-deleted",
                 "call-offer", "call-answer", "ice-candidate", "call-end",
                 "call-declined", "call-unavailable"
@@ -159,6 +165,79 @@ object ChatClient {
     fun deleteStatus(id: String) {
         val s = socket ?: return
         if (s.connected()) s.emit("status-delete", JSONObject().put("id", id))
+    }
+
+    fun react(id: String, emoji: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("message-react", JSONObject().put("id", id).put("emoji", emoji))
+    }
+
+    fun sendDelivered(id: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("message-delivered", JSONObject().put("id", id))
+    }
+
+    fun sendRead(id: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("message-read", JSONObject().put("id", id))
+    }
+
+    fun sendTyping(to: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("typing", JSONObject().put("to", to))
+    }
+
+    fun updateProfile(photoB64: String, about: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("profile-update", JSONObject().put("photo", photoB64).put("about", about))
+    }
+
+    fun fetchProfiles() {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("profile-fetch", JSONObject())
+    }
+
+    fun sendStatusView(statusId: String, emoji: String = "") {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("status-view", JSONObject().put("statusId", statusId).put("emoji", emoji))
+    }
+
+    fun fetchPresence() {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("presence-fetch", JSONObject())
+    }
+
+    fun fetchGroups() {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("group-fetch", JSONObject())
+    }
+
+    fun createGroup(name: String, members: List<String>) {
+        val sc = socket ?: return
+        if (!sc.connected()) return
+        val arr = JSONArray()
+        for (m in members) arr.put(m)
+        sc.emit("group-create", JSONObject().put("name", name).put("members", arr))
+    }
+
+    fun groupAdd(groupId: String, phone: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("group-add", JSONObject().put("groupId", groupId).put("phone", phone))
+    }
+
+    fun groupRemove(groupId: String, phone: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("group-remove", JSONObject().put("groupId", groupId).put("phone", phone))
+    }
+
+    fun groupLeave(groupId: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("group-leave", JSONObject().put("groupId", groupId))
+    }
+
+    fun groupRename(groupId: String, name: String) {
+        val sc = socket ?: return
+        if (sc.connected()) sc.emit("group-rename", JSONObject().put("groupId", groupId).put("name", name))
     }
 
     fun sendViewed(id: String) {
