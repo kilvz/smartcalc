@@ -107,6 +107,7 @@
                 android:textSize="18sp" />
 
             <LinearLayout
+                android:id="@+id/llFileTexts"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
@@ -131,6 +132,22 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <com.smarcalc.not.util.WaveformView
+                android:id="@+id/waveAudio"
+                android:layout_width="112dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="10dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvAudioDur"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <LinearLayout

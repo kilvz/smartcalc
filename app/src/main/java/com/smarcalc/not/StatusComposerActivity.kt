@@ -1169,7 +1169,7 @@ class StatusComposerActivity : BaseActivity() {
             recorder = rec
             recordFile = f
             recordStart = System.currentTimeMillis()
-            b.btnRecord.text = "⏹"
+            b.btnRecord.setImageResource(R.drawable.ic_stop)
             b.tvRecordTime.text = "0:00"
             handler.post(recordTick)
             b.btnPostStatus.visibility = View.GONE
@@ -1191,9 +1191,9 @@ class StatusComposerActivity : BaseActivity() {
             recordFile = null
             b.btnPostStatus.visibility = View.GONE
             b.tvRecordTime.text = "0:00"
-            b.btnRecord.text = "🎤"
+            b.btnRecord.setImageResource(R.drawable.ic_mic)
         } else if (wasRecording && recordFile != null) {
-            b.btnRecord.text = "🎤"
+            b.btnRecord.setImageResource(R.drawable.ic_mic)
             b.btnPostStatus.visibility = View.VISIBLE
         }
     }

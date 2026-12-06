@@ -1144,12 +1144,12 @@ class ConversationActivity : BaseActivity() {
     private fun presenceText(): String {
         if (Store.isGroup(contact.id)) {
             val n = Store.groupMembersFor(contact.id).size
-            return if (n > 0) "$n anggota"
+            return if (n > 0) (if (Store.resolvedLanguage() == "en") "$n members" else "$n anggota")
             else if (ChatClient.connected) getString(R.string.online) else getString(R.string.offline)
         }
         if (Store.isOnline(contact.phone)) return getString(R.string.online)
         val ls = Store.lastSeenFor(contact.phone)
-        return if (ls > 0) "terakhir dilihat " + Fmt.recentTime(ls)
+        return if (ls > 0) (if (Store.resolvedLanguage() == "en") "last seen " else "terakhir dilihat ") + Fmt.recentTime(ls)
         else if (ChatClient.connected) getString(R.string.online) else getString(R.string.offline)
     }
 
@@ -1228,6 +1228,17 @@ class ConversationActivity : BaseActivity() {
         return txt
     }
 
+    private val audioTick = object : Runnable {
+        override fun run() {
+            val mp = audioPlayer ?: return
+            val pid = playingMsgId ?: return
+            if (!mp.isPlaying) return
+            val idx = rows.indexOfFirst { it is Message && it.id == pid }
+            if (idx >= 0) adapter.notifyItemChanged(idx)
+            handler.postDelayed(this, 200)
+        }
+    }
+
     private fun toggleAudio(m: Message, position: Int) {
         val path = m.mediaPath
         if (path.isBlank() || !File(path).exists()) {
@@ -1237,18 +1248,29 @@ class ConversationActivity : BaseActivity() {
         try {
             val mp = audioPlayer
             if (playingMsgId == m.id && mp != null) {
-                if (mp.isPlaying) mp.pause() else mp.start()
+                if (mp.isPlaying) {
+                    mp.pause()
+                    handler.removeCallbacks(audioTick)
+                } else {
+                    mp.start()
+                    handler.removeCallbacks(audioTick)
+                    handler.post(audioTick)
+                }
                 if (position >= 0) adapter.notifyItemChanged(position)
                 return
             }
+            handler.removeCallbacks(audioTick)
             mp?.release()
             val next = MediaPlayer()
             next.setDataSource(path)
             next.setOnPreparedListener {
                 it.start()
+                handler.removeCallbacks(audioTick)
+                handler.post(audioTick)
                 if (position >= 0) adapter.notifyItemChanged(position)
             }
             next.setOnCompletionListener {
+                handler.removeCallbacks(audioTick)
                 playingMsgId = null
                 if (position >= 0) adapter.notifyItemChanged(position)
             }
@@ -2428,7 +2450,14 @@ class ConversationActivity : BaseActivity() {
             }
             val mine = m.fromMe
             holder.root.gravity = if (mine) Gravity.END else Gravity.START
-            holder.bubble.background = Ui.bubble(t, mine)
+            val prevItem = rows.getOrNull(position - 1)
+            val firstInGroup = when (prevItem) {
+                null -> true
+                is String -> true
+                is Message -> prevItem.fromMe != mine || (m.ts - prevItem.ts) > 120_000L
+                else -> true
+            }
+            holder.bubble.background = Ui.bubble(t, mine, firstInGroup)
             if (m.id in selectedMsgIds) {
                 (holder.bubble.background as? android.graphics.drawable.GradientDrawable)?.setColor(
                     if (mine) 0xFF027A66.toInt() else 0xFF394A56.toInt()
@@ -2529,11 +2558,19 @@ class ConversationActivity : BaseActivity() {
                         holder.llFile.visibility = View.VISIBLE
                         val playing = playingMsgId == m.id && audioPlayer?.isPlaying == true
                         holder.tvFileIcon.text = if (playing) "❚❚" else "▶"
-                        holder.tvFileName.text = m.text.ifBlank { "Pesan suara" }
-                        holder.tvFileName.setTextColor(Ui.bubbleText(t))
-                        holder.tvFileSub.text = audioDurationText(m.mediaPath) +
-                            if (playing) " • sedang diputar…" else " • Ketuk untuk memutar"
-                        holder.tvFileSub.setTextColor(Ui.bubbleTime(t))
+                        holder.llFileTexts.visibility = View.GONE
+                        holder.tvAudioDur.visibility = View.VISIBLE
+                        holder.tvAudioDur.text = audioDurationText(m.mediaPath)
+                        holder.tvAudioDur.setTextColor(Ui.bubbleTime(t))
+                        holder.waveAudio.visibility = View.VISIBLE
+                        holder.waveAudio.setSeed(m.id.hashCode())
+                        holder.waveAudio.playedColor = if (mine) android.graphics.Color.WHITE else android.graphics.Color.parseColor("#FF00A884")
+                        holder.waveAudio.unplayedColor = if (mine) android.graphics.Color.parseColor("#80FFFFFF") else android.graphics.Color.parseColor("#FF8696A0")
+                        val mpNow = audioPlayer
+                        val frac = if (playingMsgId == m.id && mpNow != null && mpNow.duration > 0) {
+                            mpNow.currentPosition.toFloat() / mpNow.duration.toFloat()
+                        } else 0f
+                        holder.waveAudio.setProgress(frac)
                         holder.llFile.setOnClickListener { toggleAudio(m, holder.adapterPosition) }
                     }
                     "video" -> {
@@ -2541,6 +2578,9 @@ class ConversationActivity : BaseActivity() {
                         holder.sticker.setImageDrawable(null)
                         holder.text.visibility = View.GONE
                         holder.llFile.visibility = View.VISIBLE
+                        holder.waveAudio.visibility = View.GONE
+                        holder.llFileTexts.visibility = View.VISIBLE
+                        holder.tvAudioDur.visibility = View.GONE
                         holder.tvFileIcon.text = "🎥"
                         holder.tvFileName.text = m.text.ifBlank { "Video" }
                         holder.tvFileName.setTextColor(Ui.bubbleText(t))
@@ -2554,6 +2594,9 @@ class ConversationActivity : BaseActivity() {
                         holder.text.visibility = View.GONE
                         holder.llFile.visibility = View.VISIBLE
                         val f = File(m.mediaPath)
+                        holder.waveAudio.visibility = View.GONE
+                        holder.llFileTexts.visibility = View.VISIBLE
+                        holder.tvAudioDur.visibility = View.GONE
                         holder.tvFileIcon.text = "📄"
                         holder.tvFileName.text = m.text.ifBlank { f.name }
                         holder.tvFileName.setTextColor(Ui.bubbleText(t))
@@ -2818,6 +2861,9 @@ class ConversationActivity : BaseActivity() {
             val tvFileIcon: TextView = v.findViewById(R.id.tvFileIcon)
             val tvFileName: TextView = v.findViewById(R.id.tvFileName)
             val tvFileSub: TextView = v.findViewById(R.id.tvFileSub)
+            val waveAudio: com.smarcalc.not.util.WaveformView = v.findViewById(R.id.waveAudio)
+            val llFileTexts: LinearLayout = v.findViewById(R.id.llFileTexts)
+            val tvAudioDur: TextView = v.findViewById(R.id.tvAudioDur)
             val llPoll: LinearLayout = v.findViewById(R.id.llPoll)
             val tvPollQ: TextView = v.findViewById(R.id.tvPollQ)
             val llPollOpts: LinearLayout = v.findViewById(R.id.llPollOpts)

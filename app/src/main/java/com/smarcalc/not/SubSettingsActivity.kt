@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -131,10 +132,10 @@ class SubSettingsActivity : BaseActivity() {
         b.pageRoot.addView(tv)
     }
 
-    private fun row(title: String, sub: String = "", danger: Boolean = false, onClick: (() -> Unit)? = null): LinearLayout {
+    private fun row(title: String, sub: String = "", danger: Boolean = false, iconRes: Int = 0, onClick: (() -> Unit)? = null): LinearLayout {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(12))
+            if (iconRes == 0) setPadding(dp(20), dp(12), dp(20), dp(12))
             setBackgroundResource(android.R.drawable.list_selector_background)
             if (onClick != null) setOnClickListener { onClick() }
         }
@@ -147,18 +148,40 @@ class SubSettingsActivity : BaseActivity() {
         if (sub.isNotBlank()) {
             val s = TextView(this).apply {
                 text = sub
-                textSize = 12f
+                textSize = 13f
                 setTextColor(Color.parseColor("#FF8696A0"))
                 setPadding(0, dp(2), 0, 0)
             }
             col.addView(s)
         }
-        b.pageRoot.addView(col)
+        if (iconRes != 0) {
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                if (onClick != null) setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(Color.parseColor("#FF8696A0"))
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) }
+            }
+            col.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            outer.addView(icon)
+            outer.addView(col)
+            b.pageRoot.addView(outer)
+        } else {
+            b.pageRoot.addView(col)
+        }
         addDivider()
         return col
     }
 
-    private fun switchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    private fun switchRow(title: String, sub: String, checked: Boolean, iconRes: Int = 0, onChange: (Boolean) -> Unit) {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -187,6 +210,13 @@ class SubSettingsActivity : BaseActivity() {
             )
             thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
             setOnCheckedChangeListener { _, v -> onChange(v) }
+        }
+        if (iconRes != 0) {
+            wrap.addView(ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(Color.parseColor("#FF8696A0"))
+                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) }
+            })
         }
         wrap.addView(col)
         wrap.addView(sw)
@@ -486,7 +516,7 @@ class SubSettingsActivity : BaseActivity() {
         }
 
         section(tr("Zona bahaya", "Danger zone"))
-        row(tr("Hapus akun", "Delete account"), tr("Menghapus akun, pesan server & pertemanan", "Deletes account, server messages & friendships"), danger = true) {
+        row(tr("Hapus akun", "Delete account"), tr("Menghapus akun, pesan server & pertemanan", "Deletes account, server messages & friendships"), danger = true, iconRes = R.drawable.ic_trash) {
             val etPin = EditText(this).apply {
                 hint = "PIN Anda"
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -528,7 +558,7 @@ class SubSettingsActivity : BaseActivity() {
             listOf("No limit", "Viewed 1×", "Viewed 2×", "Viewed 3×")
         } else this.viewLabels
         val ttlLabel = ttlLabels[ttlValues.indexOf(Store.secretTtlMs).let { if (it < 0) 0 else it }]
-        row(tr("Hapus pesan otomatis", "Delete messages automatically"), ttlLabel) {
+        row(tr("Hapus pesan otomatis", "Delete messages automatically"), ttlLabel, iconRes = R.drawable.ic_timer) {
             Dialogs.builder(this)
                 .setTitle("Hapus pesan otomatis bawaan")
                 .setSingleChoiceItems(ttlLabels.toTypedArray(), ttlValues.indexOf(Store.secretTtlMs).let { if (it < 0) 0 else it }) { d, which ->
@@ -541,7 +571,7 @@ class SubSettingsActivity : BaseActivity() {
                 .show()
         }
         val viewLabel = viewLabels[viewValues.indexOf(Store.viewLimit).let { if (it < 0) 0 else it }]
-        row(tr("Batas kali dilihat (bawaan)", "View limit (default)"), viewLabel) {
+        row(tr("Batas kali dilihat (bawaan)", "View limit (default)"), viewLabel, iconRes = R.drawable.ic_eye) {
             Dialogs.builder(this)
                 .setTitle("Batas kali dilihat bawaan")
                 .setSingleChoiceItems(viewLabels.toTypedArray(), viewValues.indexOf(Store.viewLimit).let { if (it < 0) 0 else it }) { d, which ->
@@ -553,10 +583,10 @@ class SubSettingsActivity : BaseActivity() {
                 .setNegativeButton("Tutup", null)
                 .show()
         }
-        row(tr("Per chat", "Per chat"), tr("Atur dari ikon jam & mata di header chat", "Set from the timer & eye icons in the chat header"))
+        row(tr("Per chat", "Per chat"), tr("Atur dari ikon jam & mata di header chat", "Set from the timer & eye icons in the chat header"), iconRes = R.drawable.ic_chat)
 
         section(tr("Tanda terima", "Read receipts"))
-        switchRow(tr("Tanda terima dibaca", "Read receipt"), tr("Centang dua biru pada pesan Anda", "Blue ticks on your messages"), Store.readReceipts) { v ->
+        switchRow(tr("Tanda terima dibaca", "Read receipt"), tr("Centang dua biru pada pesan Anda", "Blue ticks on your messages"), Store.readReceipts, iconRes = R.drawable.ic_double_check) { v ->
             Store.readReceipts = v; Store.save()
         }
 
@@ -677,13 +707,13 @@ class SubSettingsActivity : BaseActivity() {
 
     private fun buildAccessibility() {
         section(tr("Aksesibilitas", "Accessibility"))
-        switchRow(tr("Kontras tinggi", "High contrast"), tr("Teks lebih terang dan terbaca", "Brighter, more readable text"), Store.highContrast) { v ->
+        switchRow(tr("Kontras tinggi", "High contrast"), tr("Teks lebih terang dan terbaca", "Brighter, more readable text"), Store.highContrast, iconRes = R.drawable.ic_eye) { v ->
             Store.highContrast = v
             Store.save()
             Ui.applyChat(this, b.root)
             toast(if (v) "Kontras tinggi aktif" else "Kontras tinggi nonaktif")
         }
-        switchRow(tr("Kurangi animasi", "Reduce animations"), tr("Nonaktifkan animasi pesan masuk", "Disable incoming message animations"), Store.reduceAnim) { v ->
+        switchRow(tr("Kurangi animasi", "Reduce animations"), tr("Nonaktifkan animasi pesan masuk", "Disable incoming message animations"), Store.reduceAnim, iconRes = R.drawable.ic_status) { v ->
             Store.reduceAnim = v
             Store.save()
             toast(if (v) "Animasi pesan dikurangi" else "Animasi pesan normal")
@@ -717,11 +747,11 @@ class SubSettingsActivity : BaseActivity() {
         })
         actionButton(tr("+ Buat daftar baru", "+ Create new list")) { showCreateListDialog() }
         section(tr("Daftar kamu", "Your lists"))
-        row(tr("Belum dibaca", "Unread"), tr("Preset", "Preset")) {
+        row(tr("Belum dibaca", "Unread"), tr("Preset", "Preset"), iconRes = R.drawable.ic_bell) {
             toast("Gunakan chip Belum dibaca di tab Chat")
         }
-        row(tr("Favorit", "Favorites"), tr("Tambah orang atau grup", "Add people or groups")) { showFavoritesEditor() }
-        row(tr("Grup", "Groups"), tr("Preset", "Preset")) {
+        row(tr("Favorit", "Favorites"), tr("Tambah orang atau grup", "Add people or groups"), iconRes = R.drawable.ic_emoji) { showFavoritesEditor() }
+        row(tr("Grup", "Groups"), tr("Preset", "Preset"), iconRes = R.drawable.ic_group) {
             toast("Gunakan chip Grup di tab Chat")
         }
         val customs = Store.customLists()
@@ -847,11 +877,11 @@ class SubSettingsActivity : BaseActivity() {
         val statusSize = dirSize(File(filesDir, "status"))
         val profileSize = dirSize(File(filesDir, "profiles"))
         val cacheSize = dirSize(cacheDir)
-        row(tr("Media chat", "Chat media"), MessageCodec.formatSize(mediaSize))
-        row(tr("Stiker", "Stickers"), MessageCodec.formatSize(stickerSize))
-        row("Status", MessageCodec.formatSize(statusSize))
-        row(tr("Profil & wallpaper", "Profile & wallpaper"), MessageCodec.formatSize(profileSize + Store.wallpaperPath.let { if (it.isBlank()) 0L else File(it).length() }))
-        row(tr("Cache sementara", "Temporary cache"), MessageCodec.formatSize(cacheSize))
+        row(tr("Media chat", "Chat media"), MessageCodec.formatSize(mediaSize), iconRes = R.drawable.ic_image)
+        row(tr("Stiker", "Stickers"), MessageCodec.formatSize(stickerSize), iconRes = R.drawable.ic_emoji)
+        row(tr("Status", "Status"), MessageCodec.formatSize(statusSize), iconRes = R.drawable.ic_status)
+        row(tr("Profil & wallpaper", "Profile & wallpaper"), MessageCodec.formatSize(profileSize + Store.wallpaperPath.let { if (it.isBlank()) 0L else File(it).length() }), iconRes = R.drawable.ic_person)
+        row(tr("Cache sementara", "Temporary cache"), MessageCodec.formatSize(cacheSize), iconRes = R.drawable.ic_trash)
         actionButton(tr("Bersihkan cache", "Clear cache")) {
             try { cacheDir.deleteRecursively() } catch (_: Exception) {}
             toast("Cache dibersihkan")
@@ -1006,19 +1036,19 @@ class SubSettingsActivity : BaseActivity() {
 
     private fun buildChats() {
         section(tr("Chat", "Chats"))
-        switchRow(tr("Kirim dengan Enter", "Send with Enter"), tr("Enter mengirim pesan, bukan baris baru", "Enter sends the message instead of a new line"), Store.enterSend) { v ->
+        switchRow(tr("Kirim dengan Enter", "Send with Enter"), tr("Enter mengirim pesan, bukan baris baru", "Enter sends the message instead of a new line"), Store.enterSend, iconRes = R.drawable.ic_keyboard) { v ->
             Store.enterSend = v; Store.save()
         }
-        switchRow(tr("Tetap diarsipkan", "Keep archived"), tr("Chat yang diarsipkan tetap tersembunyi", "Archived chats stay hidden"), Store.keepArchived) { v ->
+        switchRow(tr("Tetap diarsipkan", "Keep archived"), tr("Chat yang diarsipkan tetap tersembunyi", "Archived chats stay hidden"), Store.keepArchived, iconRes = R.drawable.ic_archive) { v ->
             Store.keepArchived = v; Store.save()
         }
-        row("Tampilan", Themes.byId(Store.themeId).label) {
+        row(tr("Tampilan", "Appearance"), Themes.byId(Store.themeId).label, iconRes = R.drawable.ic_eye) {
             startActivity(intent(this, "tema"))
         }
-        row(tr("Daftar", "Lists"), tr("Filter chat kustom", "Custom chat filters")) {
+        row(tr("Daftar", "Lists"), tr("Filter chat kustom", "Custom chat filters"), iconRes = R.drawable.ic_group) {
             startActivity(intent(this, "lists"))
         }
-        row(tr("Penyimpanan", "Storage"), tr("Ukuran media per chat", "Media size per chat")) {
+        row(tr("Penyimpanan", "Storage"), tr("Ukuran media per chat", "Media size per chat"), iconRes = R.drawable.ic_files_docs) {
             startActivity(intent(this, "storage"))
         }
         section(tr("Backup", "Backup"))

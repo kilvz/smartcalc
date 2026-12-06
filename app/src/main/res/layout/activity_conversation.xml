@@ -279,6 +279,34 @@
         android:visibility="gone">
 
         <LinearLayout
+            android:id="@+id/emojiSearchRow"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/etEmojiSearch"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_search_pill"
+                android:hint="Cari emoji…"
+                android:paddingHorizontal="14dp"
+                android:singleLine="true"
+                android:textColor="#FFE9EDEF"
+                android:textColorHint="#FF8696A0"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/pickerRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="4dp" />
+<LinearLayout
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:gravity="center_vertical"
@@ -327,34 +355,6 @@
                 android:textSize="14sp" />
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/emojiSearchRow"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:visibility="gone">
-
-            <EditText
-                android:id="@+id/etEmojiSearch"
-                android:layout_width="match_parent"
-                android:layout_height="36dp"
-                android:background="@drawable/bg_search_pill"
-                android:hint="Cari emoji…"
-                android:paddingHorizontal="14dp"
-                android:singleLine="true"
-                android:textColor="#FFE9EDEF"
-                android:textColorHint="#FF8696A0"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/pickerRecycler"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:padding="4dp" />
     </LinearLayout>
 
     <LinearLayout

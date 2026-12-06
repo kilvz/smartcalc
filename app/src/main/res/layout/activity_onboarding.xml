@@ -25,7 +25,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="Masukkan Nomor HP"
-                android:textColor="#FF25D366"
+                android:textColor="#FFE9EDEF"
                 android:textSize="26sp"
                 android:textStyle="bold" />
 

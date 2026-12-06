@@ -63,4 +63,6 @@
     <string name="new_group">Grup baru</string>
     <string name="new_contact">Kontak baru</string>
     <string name="new_community">Komunitas baru</string>
+    <string name="add_contact">Tambah Kontak</string>
+    <string name="no_communities">Belum ada komunitas</string>
 </resources>

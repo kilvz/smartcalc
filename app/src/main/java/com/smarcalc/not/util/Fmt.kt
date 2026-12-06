@@ -7,6 +7,13 @@ import java.util.Locale
 
 object Fmt {
 
+    private fun en(): Boolean {
+        val tag = try { androidx.appcompat.app.AppCompatDelegate.getApplicationLocales().get(0)?.language } catch (_: Exception) { null }
+        if (tag == "en") return true
+        if (tag == "id" || tag == "in") return false
+        return Locale.getDefault().language == "en"
+    }
+
     private val hm = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val dm = SimpleDateFormat("dd/MM", Locale.getDefault())
 
@@ -25,7 +32,7 @@ object Fmt {
     }
 
     private val dayKeyFmt = SimpleDateFormat("yyyyMMdd", Locale.US)
-    private val dayLabelFmt = SimpleDateFormat("d MMMM yyyy", Locale("id", "ID"))
+    private val dayLabelFmt get() = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
 
     fun dayKey(ts: Long): String = dayKeyFmt.format(Date(ts))
 
@@ -35,8 +42,8 @@ object Fmt {
         val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)
         val dayDiff = now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR)
         return when {
-            sameYear && dayDiff == 0 -> "Hari ini"
-            sameYear && dayDiff == 1 -> "Kemarin"
+            sameYear && dayDiff == 0 -> if (en()) "Today" else "Hari ini"
+            sameYear && dayDiff == 1 -> if (en()) "Yesterday" else "Kemarin"
             else -> dayLabelFmt.format(Date(ts))
         }
     }
@@ -54,9 +61,9 @@ object Fmt {
         }
         val diffDays = ((startOfDay(System.currentTimeMillis()) - startOfDay(ts)) / 86_400_000L).toInt()
         return when {
-            diffDays <= 0 -> "Hari ini"
-            diffDays == 1 -> "Kemarin"
-            diffDays in 2..6 -> SimpleDateFormat("EEEE", Locale("id", "ID")).format(Date(ts))
+            diffDays <= 0 -> if (en()) "Today" else "Hari ini"
+            diffDays == 1 -> if (en()) "Yesterday" else "Kemarin"
+            diffDays in 2..6 -> SimpleDateFormat("EEEE", Locale.getDefault()).format(Date(ts))
             else -> dayLabel(ts)
         }
     }
@@ -67,8 +74,8 @@ object Fmt {
     fun recentTime(ts: Long): String {
         if (ts <= 0) return ""
         val diffSec = (System.currentTimeMillis() - ts) / 1000
-        if (diffSec < 60) return "Baru saja"
-        if (diffSec < 3600) return "${diffSec / 60} menit lalu"
+        if (diffSec < 60) return if (en()) "Just now" else "Baru saja"
+        if (diffSec < 3600) return if (en()) "${diffSec / 60} min ago" else "${diffSec / 60} menit lalu"
         return callTime(ts)
     }
 
@@ -80,9 +87,9 @@ object Fmt {
         fun sameDay(a: Calendar, b: Calendar) =
             a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
                 a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
-        if (sameDay(now, then)) return "Hari ini, $hm"
+        if (sameDay(now, then)) return if (en()) "Today, $hm" else "Hari ini, $hm"
         val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-        if (sameDay(yesterday, then)) return "Kemarin, $hm"
+        if (sameDay(yesterday, then)) return if (en()) "Yesterday, $hm" else "Kemarin, $hm"
         return dm.format(Date(ts)) + ", " + hm
     }
 

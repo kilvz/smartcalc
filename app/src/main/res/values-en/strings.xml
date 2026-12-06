@@ -63,4 +63,6 @@
     <string name="new_group">New group</string>
     <string name="new_contact">New contact</string>
     <string name="new_community">New community</string>
+    <string name="add_contact">Add contact</string>
+    <string name="no_communities">No communities yet</string>
 </resources>

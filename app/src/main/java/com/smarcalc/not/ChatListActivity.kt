@@ -437,12 +437,12 @@ class ChatListActivity : BaseActivity() {
         b.chatsPage.visibility = if (index == 0) View.VISIBLE else View.GONE
         b.updatesPage.visibility = if (index == 1) View.VISIBLE else View.GONE
         b.callsPage.visibility = if (index == 3) View.VISIBLE else View.GONE
-        b.tvPlaceholder.visibility = if (index == 2) View.VISIBLE else View.GONE
+        b.placeholderBox.visibility = if (index == 2) View.VISIBLE else View.GONE
         b.fab.visibility = if (index == 0) View.VISIBLE else View.GONE
         b.fabStatusCam.visibility = if (index == 1) View.VISIBLE else View.GONE
         b.fabStatusEdit.visibility = if (index == 1) View.VISIBLE else View.GONE
         b.fabCall.visibility = if (index == 3) View.VISIBLE else View.GONE
-        b.tvPlaceholder.text = "Belum ada komunitas"
+        b.tvPlaceholder.text = getString(R.string.no_communities)
         val showSearchChrome = index == 0
         b.searchBar.visibility = if (showSearchChrome) View.VISIBLE else View.GONE
         b.chipsRow.visibility = if (showSearchChrome) View.VISIBLE else View.GONE
@@ -1108,7 +1108,7 @@ class ChatListActivity : BaseActivity() {
             applyAvatar(holder.avatar, c)
             holder.name.text = c.name
             holder.sub.text = when {
-                last == null -> c.phone.ifBlank { "Akun resmi" }
+                last == null -> c.phone.ifBlank { if (Store.resolvedLanguage() == "en") "Official account" else "Akun resmi" }
                 last.fromMe -> "Anda: " + MessageCodec.previewLabel(last.type, last.text)
                 else -> MessageCodec.previewLabel(last.type, last.text)
             }

@@ -116,14 +116,15 @@ object Ui {
         )
     }
 
-    fun bubble(theme: ChatTheme, fromMe: Boolean): GradientDrawable {
+    fun bubble(theme: ChatTheme, fromMe: Boolean, firstInGroup: Boolean = true): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.RECTANGLE
         d.setColor(if (fromMe) theme.bubbleOut else theme.bubbleIn)
-        d.cornerRadii = if (fromMe) {
-            floatArrayOf(14f, 14f, 14f, 14f, 14f, 14f, 4f, 4f)
-        } else {
-            floatArrayOf(14f, 14f, 14f, 14f, 4f, 4f, 14f, 14f)
+        // Sudut luar-atas kecil pada pesan pertama grup memberi kesan ekor bubble WhatsApp.
+        d.cornerRadii = when {
+            fromMe && firstInGroup -> floatArrayOf(14f, 14f, 4f, 4f, 14f, 14f, 14f, 14f)
+            !fromMe && firstInGroup -> floatArrayOf(4f, 4f, 14f, 14f, 14f, 14f, 14f, 14f)
+            else -> floatArrayOf(14f, 14f, 14f, 14f, 14f, 14f, 14f, 14f)
         }
         return d
     }

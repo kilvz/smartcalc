@@ -225,7 +225,7 @@
                     android:layout_marginTop="24dp"
                     android:background="@drawable/bg_primary_button"
                     app:backgroundTint="@null"
-                    android:text="Tambah Kontak"
+                    android:text="@string/add_contact"
                     android:textAllCaps="false"
                     android:textColor="@color/white"
                     android:textSize="16sp" />

@@ -461,14 +461,30 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/tvPlaceholder"
+            <LinearLayout
+                android:id="@+id/placeholderBox"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:textColor="#FF8696A0"
-                android:textSize="15sp"
-                android:visibility="gone" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/ivPlaceholderIcon"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:src="@drawable/ic_communities"
+                    android:tint="#FF8696A0" />
+
+                <TextView
+                    android:id="@+id/tvPlaceholder"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:textColor="#FF8696A0"
+                    android:textSize="15sp" />
+            </LinearLayout>
         </FrameLayout>
 
         <LinearLayout

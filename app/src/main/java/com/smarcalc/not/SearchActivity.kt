@@ -143,7 +143,7 @@ class SearchActivity : BaseActivity() {
             val c = items[position]
             holder.avatar.text = Fmt.initial(c.name)
             holder.name.text = c.name
-            holder.sub.text = c.phone.ifBlank { "Akun resmi" }
+            holder.sub.text = c.phone.ifBlank { if (Store.resolvedLanguage() == "en") "Official account" else "Akun resmi" }
             holder.itemView.setOnClickListener { onClick(c) }
         }
 
