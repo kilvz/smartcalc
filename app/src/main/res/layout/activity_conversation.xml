@@ -253,9 +253,8 @@
             android:elevation="6dp"
             android:paddingHorizontal="14dp"
             android:paddingVertical="6dp"
-            android:textColor="#FF111B21"
+            android:textColor="#FF8696A0"
             android:textSize="12sp"
-            android:textStyle="bold"
             android:visibility="gone" />
 
         <LinearLayout

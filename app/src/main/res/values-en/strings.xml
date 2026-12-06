@@ -40,4 +40,27 @@
     <string name="set_help">Help and feedback</string>
     <string name="set_help_sub">Help Center, contact us</string>
     <string name="set_invite">Invite a friend</string>
+    <string name="search_hint">Search</string>
+    <string name="chip_all">All</string>
+    <string name="chip_unread">Unread</string>
+    <string name="chip_favorites">Favorites</string>
+    <string name="chip_groups">Groups</string>
+    <string name="chip_communities">Communities</string>
+    <string name="archived">Archived</string>
+    <string name="status_title">Status</string>
+    <string name="channels">Channels</string>
+    <string name="calls_title">Calls</string>
+    <string name="schedule">Schedule</string>
+    <string name="keypad">Keypad</string>
+    <string name="recent">Recent</string>
+    <string name="nav_updates">Updates</string>
+    <string name="nav_you">You</string>
+    <string name="no_calls">No calls yet</string>
+    <string name="select_contact">Select contact</string>
+    <string name="search_name_hint">Search name or number</string>
+    <string name="contacts_on_sichat">Contacts on Sichat</string>
+    <string name="or_add_by_number">or add by number</string>
+    <string name="new_group">New group</string>
+    <string name="new_contact">New contact</string>
+    <string name="new_community">New community</string>
 </resources>

@@ -178,7 +178,7 @@ class NewChatActivity : BaseActivity() {
 
     private fun reloadContacts() {
         val list = Store.allContacts()
-        b.tvCount.text = "${list.size} kontak"
+        b.tvCount.text = if (Store.resolvedLanguage() == "en") "${list.size} contacts" else "${list.size} kontak"
         contactsAdapter.submit(list)
     }
 

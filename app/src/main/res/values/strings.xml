@@ -40,4 +40,27 @@
     <string name="set_help">Bantuan dan masukan</string>
     <string name="set_help_sub">Pusat bantuan, hubungi kami</string>
     <string name="set_invite">Undang teman</string>
+    <string name="search_hint">Cari</string>
+    <string name="chip_all">Semua</string>
+    <string name="chip_unread">Belum dibaca</string>
+    <string name="chip_favorites">Favorit</string>
+    <string name="chip_groups">Grup</string>
+    <string name="chip_communities">Komunitas</string>
+    <string name="archived">Diarsipkan</string>
+    <string name="status_title">Status</string>
+    <string name="channels">Saluran</string>
+    <string name="calls_title">Panggilan</string>
+    <string name="schedule">Jadwal</string>
+    <string name="keypad">Keypad</string>
+    <string name="recent">Terbaru</string>
+    <string name="nav_updates">Pembaruan</string>
+    <string name="nav_you">Anda</string>
+    <string name="no_calls">Belum ada panggilan</string>
+    <string name="select_contact">Pilih kontak</string>
+    <string name="search_name_hint">Cari nama atau nomor</string>
+    <string name="contacts_on_sichat">Kontak di Sichat</string>
+    <string name="or_add_by_number">atau tambah dengan nomor</string>
+    <string name="new_group">Grup baru</string>
+    <string name="new_contact">Kontak baru</string>
+    <string name="new_community">Komunitas baru</string>
 </resources>

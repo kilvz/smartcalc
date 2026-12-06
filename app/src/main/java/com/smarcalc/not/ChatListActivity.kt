@@ -429,9 +429,9 @@ class ChatListActivity : BaseActivity() {
     private fun selectTab(index: Int) {
         tab = index
         b.tvTitle.text = when (index) {
-            1 -> "Pembaruan"
-            2 -> "Komunitas"
-            3 -> "Panggilan"
+            1 -> getString(R.string.nav_updates)
+            2 -> getString(R.string.chip_communities)
+            3 -> getString(R.string.calls_title)
             else -> getString(R.string.chat_title)
         }
         b.chatsPage.visibility = if (index == 0) View.VISIBLE else View.GONE
@@ -519,7 +519,7 @@ class ChatListActivity : BaseActivity() {
         } else {
             b.navBadge.visibility = View.GONE
         }
-        b.chipUnread.text = if (unreadTotal > 0) "Belum dibaca •$unreadTotal" else "Belum dibaca"
+        b.chipUnread.text = if (unreadTotal > 0) getString(R.string.chip_unread) + " •$unreadTotal" else getString(R.string.chip_unread)
         rebuildCustomChips()
         val archived = Store.allContacts().filter { Store.isArchived(it.id) }
         b.tvArchivedCount.text = archived.size.toString()

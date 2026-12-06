@@ -110,6 +110,16 @@ class SubSettingsActivity : BaseActivity() {
     private fun tr(idText: String, enText: String): String =
         if (Store.resolvedLanguage() == "en") enText else idText
 
+    private fun addDivider() {
+        val d = View(this).apply {
+            setBackgroundColor(Color.parseColor("#FF1F2C34"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1
+            ).apply { setMargins(dp(20), 0, dp(20), 0) }
+        }
+        b.pageRoot.addView(d)
+    }
+
     private fun section(title: String) {
         val tv = TextView(this).apply {
             text = title
@@ -144,6 +154,7 @@ class SubSettingsActivity : BaseActivity() {
             col.addView(s)
         }
         b.pageRoot.addView(col)
+        addDivider()
         return col
     }
 
@@ -180,6 +191,7 @@ class SubSettingsActivity : BaseActivity() {
         wrap.addView(col)
         wrap.addView(sw)
         b.pageRoot.addView(wrap)
+        addDivider()
     }
 
     private fun input(hint: String, value: String = "", password: Boolean = false, numeric: Boolean = false): EditText {
@@ -509,8 +521,14 @@ class SubSettingsActivity : BaseActivity() {
 
     private fun buildPrivacy() {
         section(tr("Pesan hilang otomatis (bawaan)", "Disappearing messages (default)"))
+        val ttlLabels = if (Store.resolvedLanguage() == "en") {
+            listOf("Off", "30 seconds", "1 minute", "3 minutes", "5 minutes", "10 minutes", "30 minutes", "1 hour", "24 hours")
+        } else this.ttlLabels
+        val viewLabels = if (Store.resolvedLanguage() == "en") {
+            listOf("No limit", "Viewed 1×", "Viewed 2×", "Viewed 3×")
+        } else this.viewLabels
         val ttlLabel = ttlLabels[ttlValues.indexOf(Store.secretTtlMs).let { if (it < 0) 0 else it }]
-        row("Hapus pesan otomatis", ttlLabel) {
+        row(tr("Hapus pesan otomatis", "Delete messages automatically"), ttlLabel) {
             Dialogs.builder(this)
                 .setTitle("Hapus pesan otomatis bawaan")
                 .setSingleChoiceItems(ttlLabels.toTypedArray(), ttlValues.indexOf(Store.secretTtlMs).let { if (it < 0) 0 else it }) { d, which ->
@@ -523,7 +541,7 @@ class SubSettingsActivity : BaseActivity() {
                 .show()
         }
         val viewLabel = viewLabels[viewValues.indexOf(Store.viewLimit).let { if (it < 0) 0 else it }]
-        row("Batas kali dilihat (bawaan)", viewLabel) {
+        row(tr("Batas kali dilihat (bawaan)", "View limit (default)"), viewLabel) {
             Dialogs.builder(this)
                 .setTitle("Batas kali dilihat bawaan")
                 .setSingleChoiceItems(viewLabels.toTypedArray(), viewValues.indexOf(Store.viewLimit).let { if (it < 0) 0 else it }) { d, which ->
@@ -692,7 +710,7 @@ class SubSettingsActivity : BaseActivity() {
     private fun buildLists() {
         section(tr("Daftar kustom", "Custom lists"))
         b.pageRoot.addView(TextView(this).apply {
-            text = "Daftar yang kamu buat menjadi chip filter di atas tab Chat."
+            text = tr("Daftar yang kamu buat menjadi chip filter di atas tab Chat.", "Custom lists you create become filter chips above the Chats tab.")
             textSize = 13f
             setTextColor(Color.parseColor("#FF8696A0"))
             setPadding(dp(20), dp(10), dp(20), dp(12))
@@ -829,11 +847,11 @@ class SubSettingsActivity : BaseActivity() {
         val statusSize = dirSize(File(filesDir, "status"))
         val profileSize = dirSize(File(filesDir, "profiles"))
         val cacheSize = dirSize(cacheDir)
-        row("Media chat", MessageCodec.formatSize(mediaSize))
-        row("Stiker", MessageCodec.formatSize(stickerSize))
+        row(tr("Media chat", "Chat media"), MessageCodec.formatSize(mediaSize))
+        row(tr("Stiker", "Stickers"), MessageCodec.formatSize(stickerSize))
         row("Status", MessageCodec.formatSize(statusSize))
-        row("Profil & wallpaper", MessageCodec.formatSize(profileSize + Store.wallpaperPath.let { if (it.isBlank()) 0L else File(it).length() }))
-        row("Cache sementara", MessageCodec.formatSize(cacheSize))
+        row(tr("Profil & wallpaper", "Profile & wallpaper"), MessageCodec.formatSize(profileSize + Store.wallpaperPath.let { if (it.isBlank()) 0L else File(it).length() }))
+        row(tr("Cache sementara", "Temporary cache"), MessageCodec.formatSize(cacheSize))
         actionButton(tr("Bersihkan cache", "Clear cache")) {
             try { cacheDir.deleteRecursively() } catch (_: Exception) {}
             toast("Cache dibersihkan")

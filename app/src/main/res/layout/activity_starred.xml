@@ -46,7 +46,8 @@
     <TextView
         android:id="@+id/tvEmpty"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center"
         android:padding="40dp"
         android:text="Belum ada pesan berbintang.\nTekan lama pesan lalu ketuk ☆ untuk membintangi."

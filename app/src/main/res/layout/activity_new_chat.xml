@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -32,7 +33,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Select Contact"
+                android:text="@string/select_contact"
                 android:textColor="#FFFFFFFF"
                 android:textSize="20sp"
                 android:textStyle="bold" />
@@ -80,7 +81,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="14dp"
-                    android:text="Grup baru"
+                    android:text="@string/new_group"
                     android:textColor="#FFE9EDEF"
                     android:textSize="16sp" />
             </LinearLayout>
@@ -107,7 +108,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="14dp"
                     android:layout_weight="1"
-                    android:text="Kontak baru"
+                    android:text="@string/new_contact"
                     android:textColor="#FFE9EDEF"
                     android:textSize="16sp" />
 
@@ -140,7 +141,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="14dp"
-                    android:text="Komunitas baru"
+                    android:text="@string/new_community"
                     android:textColor="#FFE9EDEF"
                     android:textSize="16sp" />
             </LinearLayout>
@@ -151,7 +152,7 @@
                 android:paddingHorizontal="16dp"
                 android:paddingTop="18dp"
                 android:paddingBottom="4dp"
-                android:text="Kontak di Sichat"
+                android:text="@string/contacts_on_sichat"
                 android:textColor="#FF8696A0"
                 android:textSize="14sp" />
 
@@ -166,7 +167,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:paddingHorizontal="20dp"
-                android:text="atau tambah dengan nomor"
+                android:text="@string/or_add_by_number"
                 android:textColor="#FF8696A0"
                 android:textSize="13sp" />
 
@@ -189,7 +190,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:background="@drawable/bg_input"
+                    android:background="@drawable/bg_setting_input"
                     android:hint="+628123456789"
                     android:inputType="phone"
                     android:padding="14dp"
@@ -210,7 +211,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:background="@drawable/bg_input"
+                    android:background="@drawable/bg_setting_input"
                     android:hint="Budi"
                     android:inputType="textPersonName"
                     android:padding="14dp"
@@ -223,6 +224,7 @@
                     android:layout_height="52dp"
                     android:layout_marginTop="24dp"
                     android:background="@drawable/bg_primary_button"
+                    app:backgroundTint="@null"
                     android:text="Tambah Kontak"
                     android:textAllCaps="false"
                     android:textColor="@color/white"

@@ -46,7 +46,7 @@
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:background="@null"
-                android:hint="Cari Nama atau Nomor..."
+                android:hint="@string/search_name_hint"
                 android:singleLine="true"
                 android:textColor="#FFE9EDEF"
                 android:textColorHint="#FF8696A0"

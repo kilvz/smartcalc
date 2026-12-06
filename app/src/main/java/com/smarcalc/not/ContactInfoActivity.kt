@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -124,6 +125,9 @@ class ContactInfoActivity : BaseActivity() {
         b.pageRoot.addView(wrap)
     }
 
+    private fun tr(idText: String, enText: String): String =
+        if (Store.resolvedLanguage() == "en") enText else idText
+
     private fun section(title: String) {
         b.pageRoot.addView(TextView(this).apply {
             text = title
@@ -187,15 +191,16 @@ class ContactInfoActivity : BaseActivity() {
                 gravity = Gravity.CENTER
                 setPadding(dp(16), dp(18), dp(16), dp(6))
             }
-            fun actionBtn(icon: String, label: String, act: () -> Unit): LinearLayout {
+            fun actionBtn(icon: Int, label: String, act: () -> Unit): LinearLayout {
                 return LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    val iv = TextView(context).apply {
-                        text = icon
-                        textSize = 24f
-                        gravity = Gravity.CENTER
+                    val iv = ImageView(context).apply {
+                        setImageResource(icon)
+                        setColorFilter(Color.parseColor("#FFE9EDEF"))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        setPadding(dp(15), dp(15), dp(15), dp(15))
                         layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
                         background = resources.getDrawable(R.drawable.bg_call_btn_dark, theme)
                     }
@@ -209,24 +214,24 @@ class ContactInfoActivity : BaseActivity() {
                     setOnClickListener { act() }
                 }
             }
-            actions.addView(actionBtn("📞", "Suara") { startCall(true) })
-            actions.addView(actionBtn("🎥", "Video") { startCall(false) })
-            actions.addView(actionBtn("🔍", "Cari") {
+            actions.addView(actionBtn(R.drawable.ic_call, if (Store.resolvedLanguage() == "en") "Voice" else "Suara") { startCall(true) })
+            actions.addView(actionBtn(R.drawable.ic_videocam, "Video") { startCall(false) })
+            actions.addView(actionBtn(R.drawable.ic_search, if (Store.resolvedLanguage() == "en") "Search" else "Cari") {
                 Nav.open(this, Intent(this, SearchActivity::class.java))
             })
             b.pageRoot.addView(actions)
 
-            section("Media, tautan, dan dok")
+            section(tr("Media, tautan, dan dok", "Media, links and docs"))
             val media = Store.messagesFor(contact.id).filter {
                 it.type in setOf("image", "doc", "audio", "sticker", "location", "contact", "poll", "event")
             }
-            row("Lihat semua media", "${media.size} item") { showMediaList() }
+            row(tr("Lihat semua media", "See all media"), "${media.size} item") { showMediaList() }
             val totalSize = media.sumOf { m ->
                 if (m.type in setOf("image", "doc", "audio", "sticker")) File(m.mediaPath).length() else 0L
             }
-            row("Kelola penyimpanan", MessageCodec.formatSize(totalSize) + " di perangkat ini") { showStorageDialog(totalSize) }
+            row(tr("Kelola penyimpanan", "Manage storage"), MessageCodec.formatSize(totalSize) + " di perangkat ini") { showStorageDialog(totalSize) }
         } else {
-            section("Anggota")
+            section(tr("Anggota", "Members"))
             val creator = Store.groupCreatorFor(contact.id)
             for (phone in Store.groupMembersFor(contact.id)) {
                 val member = Store.contactByPhone(phone)
@@ -254,43 +259,43 @@ class ContactInfoActivity : BaseActivity() {
                 }
             }
             if (creator == Store.phone) {
-                row("Tambah anggota", "Undang kontak lain") { showAddMemberDialog() }
-                row("Ganti nama grup", contact.name) { showRenameDialog() }
+                row(tr("Tambah anggota", "Add member"), "Undang kontak lain") { showAddMemberDialog() }
+                row(tr("Ganti nama grup", "Rename group"), contact.name) { showRenameDialog() }
             }
         }
 
-        section("Chat")
+        section(tr("Chat", "Chats"))
         switchRow(
-            "Bisukan notifikasi",
-            if (Store.isMuted(contact.id)) "Notifikasi dibisukan" else "Notifikasi menyala",
+            tr("Bisukan notifikasi", "Mute notifications"),
+            if (Store.isMuted(contact.id)) tr("Notifikasi dibisukan", "Notifications muted") else tr("Notifikasi menyala", "Notifications on"),
             Store.isMuted(contact.id)
         ) { v ->
             Store.setMuted(contact.id, v)
-            toast(if (v) "Notifikasi dibisukan" else "Notifikasi dinyalakan")
+            toast(if (v) tr("Notifikasi dibisukan", "Notifications muted") else "Notifikasi dinyalakan")
             buildPage()
         }
         if (!isGroup) {
             switchRow(
-                "Visibilitas media",
-                if (Store.isMediaVisOn(contact.id)) "Media masuk disimpan ke galeri" else "Media hanya di aplikasi",
+                tr("Visibilitas media", "Media visibility"),
+                if (Store.isMediaVisOn(contact.id)) tr("Media masuk disimpan ke galeri", "Incoming media is saved to gallery") else tr("Media hanya di aplikasi", "Media stays in the app"),
                 Store.isMediaVisOn(contact.id)
             ) { v ->
                 Store.setMediaVis(contact.id, v)
-                toast(if (v) "Media masuk akan disimpan ke galeri" else "Media hanya di aplikasi")
+                toast(if (v) "Media masuk akan disimpan ke galeri" else tr("Media hanya di aplikasi", "Media stays in the app"))
             }
         }
         row(
-            "Enkripsi",
+            tr("Enkripsi", "Encryption"),
             if (isGroup) "Pesan grup terenkripsi perangkat-ke-perangkat lewat server"
-            else "Ketuk untuk melihat kode keamanan"
+            else tr("Ketuk untuk melihat kode keamanan", "Tap to view security code")
         ) { showEncryptionDialog() }
         val ttl = Store.ttlFor(contact.id)
         row(
-            "Pesan hilang otomatis",
+            tr("Pesan hilang otomatis", "Disappearing messages"),
             ttlLabels[ttlValues.indexOf(ttl).let { if (it < 0) ttlValues.size - 1 else it }]
         ) { showTtlDialog() }
         switchRow(
-            "Kunci chat",
+            tr("Kunci chat", "Chat lock"),
             if (Store.isLocked(contact.id)) "Terkunci — perlu PIN untuk membuka" else "Sembunyikan isi chat dengan PIN",
             Store.isLocked(contact.id)
         ) { v ->
@@ -308,7 +313,7 @@ class ContactInfoActivity : BaseActivity() {
             }
         }
         switchRow(
-            "Privasi chat lanjutan",
+            tr("Privasi chat lanjutan", "Advanced chat privacy"),
             if (Store.isAdvancedPrivacy(contact.id)) "Aktif" else "Nonaktif",
             Store.isAdvancedPrivacy(contact.id)
         ) { v ->
@@ -316,10 +321,10 @@ class ContactInfoActivity : BaseActivity() {
             toast(if (v) "Privasi lanjutan aktif" else "Privasi lanjutan nonaktif")
         }
 
-        section("Lainnya")
-        row("Bersihkan chat", "Hapus semua pesan di perangkat ini") {
+        section(tr("Lainnya", "Other"))
+        row(tr("Bersihkan chat", "Clear chat"), "Hapus semua pesan di perangkat ini") {
             Dialogs.builder(this)
-                .setTitle("Bersihkan chat")
+                .setTitle(tr("Bersihkan chat", "Clear chat"))
                 .setMessage("Semua pesan dengan ${contact.name} dihapus dari perangkat ini.")
                 .setPositiveButton("Bersihkan") { _, _ ->
                     Store.clearConversation(contact.id)
@@ -333,9 +338,9 @@ class ContactInfoActivity : BaseActivity() {
                 .show()
         }
         if (isGroup) {
-            row("Keluar dari grup", "Berhenti menerima pesan grup ini", danger = true) {
+            row(tr("Keluar dari grup", "Leave group"), "Berhenti menerima pesan grup ini", danger = true) {
                 Dialogs.builder(this)
-                    .setTitle("Keluar dari grup")
+                    .setTitle(tr("Keluar dari grup", "Leave group"))
                     .setMessage("Kamu akan keluar dari ${contact.name}.")
                     .setPositiveButton("Keluar") { _, _ ->
                         ChatClient.groupLeave(contact.id)
@@ -346,17 +351,17 @@ class ContactInfoActivity : BaseActivity() {
                     .show()
             }
         } else if (Store.isBlocked(contact.id)) {
-            row("Buka blokir ${contact.name}", "", danger = true) {
+            row((tr("Buka blokir ", "Unblock ") + contact.name), "", danger = true) {
                 Store.setBlocked(contact.id, false)
                 toast("${contact.name} dibuka blokirnya")
                 buildPage()
             }
         } else {
-            row("Blokir ${contact.name}", "", danger = true) {
+            row((tr("Blokir ", "Block ") + contact.name), "", danger = true) {
                 Dialogs.builder(this)
-                    .setTitle("Blokir ${contact.name}?")
+                    .setTitle(tr("Blokir ", "Block ") + contact.name + "?")
                     .setMessage("Kamu tidak akan menerima pesan dari kontak ini.")
-                    .setPositiveButton("Blokir") { _, _ ->
+                    .setPositiveButton(tr("Blokir", "Block")) { _, _ ->
                         Store.setBlocked(contact.id, true)
                         toast("${contact.name} diblokir")
                         buildPage()
@@ -364,11 +369,11 @@ class ContactInfoActivity : BaseActivity() {
                     .setNegativeButton("Batal", null)
                     .show()
             }
-            row("Laporkan ${contact.name}", "Laporkan dan blokir kontak ini") {
+            row((tr("Laporkan ", "Report ") + contact.name), tr("Laporkan dan blokir kontak ini", "Report and block this contact")) {
                 Dialogs.builder(this)
-                    .setTitle("Laporkan ${contact.name}")
+                    .setTitle((tr("Laporkan ", "Report ") + contact.name))
                     .setMessage("Laporan dikirim dan kontak akan diblokir di perangkat ini.")
-                    .setPositiveButton("Laporkan") { _, _ ->
+                    .setPositiveButton(tr("Laporkan", "Report")) { _, _ ->
                         Store.setBlocked(contact.id, true)
                         Toast.makeText(this, "Laporan terkirim. ${contact.name} diblokir.", Toast.LENGTH_SHORT).show()
                         buildPage()
@@ -521,7 +526,7 @@ class ContactInfoActivity : BaseActivity() {
         val current = Store.ttlFor(contact.id)
         val idx = ttlValues.indexOf(current).let { if (it < 0) 0 else it }
         Dialogs.builder(this)
-            .setTitle("Pesan hilang otomatis")
+            .setTitle(tr("Pesan hilang otomatis", "Disappearing messages"))
             .setSingleChoiceItems(ttlLabels.toTypedArray(), idx) { d, which ->
                 Store.setChatTtl(contact.id, ttlValues[which])
                 d.dismiss()
@@ -556,7 +561,7 @@ class ContactInfoActivity : BaseActivity() {
             setSingleLine(true)
         }
         Dialogs.builder(this)
-            .setTitle("Ganti nama grup")
+            .setTitle(tr("Ganti nama grup", "Rename group"))
             .setView(input)
             .setPositiveButton("Simpan") { _, _ ->
                 val name = input.text.toString().trim()
@@ -579,7 +584,7 @@ class ContactInfoActivity : BaseActivity() {
         }
         val names = candidates.map { it.name }.toTypedArray()
         Dialogs.builder(this)
-            .setTitle("Tambah anggota")
+            .setTitle(tr("Tambah anggota", "Add member"))
             .setItems(names) { _, which ->
                 val phone = candidates[which].phone
                 ChatClient.groupAdd(contact.id, phone)
