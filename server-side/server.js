@@ -857,12 +857,39 @@ io.on('connection', (socket) => {
     if (!from) return;
     const to = String(payload.to || '').replace(/[^\d+]/g, '');
     if (!to) return;
-    if (!data.friends[from] || !data.friends[from][to]) return; // hanya teman
+    const gid = String((payload && payload.groupId) || '').slice(0, 48);
+    const grp = gid ? (data.groups || {})[gid] : null;
+    const bothInGroup = !!grp && grp.members.includes(from) && grp.members.includes(to);
+    if (!bothInGroup && !(data.friends[from] && data.friends[from][to])) return; // hanya teman / satu grup
+    const members = Array.isArray(payload.members)
+      ? payload.members.map((x) => String(x).replace(/[^\d+]/g, '')).filter(Boolean).slice(0, 16)
+      : [];
     const targetSocket = onlineUsers.get(to);
     if (targetSocket) {
-      io.to(targetSocket).emit('call-offer', { from, offer: payload.offer, video: payload.video !== false, ts: Date.now() });
+      io.to(targetSocket).emit('call-offer', { from, offer: payload.offer, video: payload.video !== false, groupId: gid, members, ts: Date.now() });
     } else {
       socket.emit('call-unavailable', { to });
+    }
+  });
+
+  // Peserta panggilan grup mengumumkan dirinya bergabung (mesh WebRTC)
+  socket.on('call-join', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const gid = String((payload && payload.groupId) || '').slice(0, 48);
+    let targets = [];
+    const grp = gid ? (data.groups || {})[gid] : null;
+    if (grp && grp.members.includes(from)) {
+      targets = grp.members.filter((x) => x !== from);
+    } else if (Array.isArray(payload && payload.targets)) {
+      targets = payload.targets
+        .map((x) => String(x).replace(/[^\d+]/g, ''))
+        .filter((x) => x && x !== from && data.friends[from] && data.friends[from][x])
+        .slice(0, 16);
+    }
+    for (const t of targets) {
+      const s2 = onlineUsers.get(t);
+      if (s2) io.to(s2).emit('call-join', { from, groupId: gid });
     }
   });
 

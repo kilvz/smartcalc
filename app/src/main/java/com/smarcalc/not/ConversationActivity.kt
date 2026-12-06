@@ -483,8 +483,7 @@ class ConversationActivity : BaseActivity() {
             listOf(
                 Triple("📄", "Dokumen") { pickDoc.launch(arrayOf("*/*")) },
                 Triple("📊", "Polling") { pollResult.launch(Intent(this, PollComposerActivity::class.java)) },
-                Triple("📅", "Acara") { eventResult.launch(Intent(this, EventComposerActivity::class.java)) },
-                Triple("✨", "Gambar AI") { showAiImageDialog() }
+                Triple("📅", "Acara") { eventResult.launch(Intent(this, EventComposerActivity::class.java)) }
             ),
             listOf(
                 Triple("🗂", "Files") { filesResult.launch(Intent(this, FilesActivity::class.java)) },
@@ -508,95 +507,6 @@ class ConversationActivity : BaseActivity() {
             root.addView(rowLayout)
         }
         dialog.show()
-    }
-
-    private fun showAiImageDialog() {
-        val input = EditText(this).apply {
-            hint = "Jelaskan gambar… (mis. kucing oranye di taman)"
-            setSingleLine(false)
-            minHeight = (90 * resources.displayMetrics.density).toInt()
-        }
-        com.smarcalc.not.util.Dialogs.builder(this)
-            .setTitle("Gambar AI")
-            .setMessage("Gambar dibuat lokal dari teks Anda (gradiens + tipografi), lalu dikirim sebagai foto.")
-            .setView(input)
-            .setPositiveButton("Buat & kirim") { _, _ ->
-                val prompt = input.text.toString().trim()
-                if (prompt.isEmpty()) {
-                    Toast.makeText(this, "Tulis deskripsi gambar dulu", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                Thread {
-                    val f = makeAiImage(prompt)
-                    if (f == null) {
-                        runOnUiThread { Toast.makeText(this, "Gagal membuat gambar", Toast.LENGTH_SHORT).show() }
-                    } else {
-                        val b64 = MessageCodec.base64File(f)
-                        runOnUiThread { sendRich("image", prompt.take(80), b64, f.absolutePath) }
-                    }
-                }.start()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
-    }
-
-    private fun makeAiImage(prompt: String): File? {
-        return try {
-            val seed = prompt.hashCode().toLong()
-            val rnd = java.util.Random(seed)
-            val w = 720; val h = 720
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            val top = android.graphics.Color.HSVToColor(floatArrayOf(rnd.nextFloat() * 360f, 0.55f, 0.45f))
-            val bottom = android.graphics.Color.HSVToColor(floatArrayOf(rnd.nextFloat() * 360f, 0.65f, 0.75f))
-            val grad = android.graphics.LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(), top, bottom, android.graphics.Shader.TileMode.CLAMP
-            )
-            val bgPaint = Paint().apply { shader = grad }
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
-            val circlePaint = Paint().apply { color = 0x33FFFFFF }
-            repeat(14) {
-                val r = 30f + rnd.nextFloat() * 130f
-                canvas.drawCircle(rnd.nextFloat() * w, rnd.nextFloat() * h, r, circlePaint)
-            }
-            val emojiPaint = Paint().apply {
-                textSize = 180f
-                textAlign = Paint.Align.CENTER
-                color = android.graphics.Color.WHITE
-            }
-            val emojis = listOf("✨", "🎨", "🖼️", "🌈", "🎆", "💫")
-            canvas.drawText(emojis[kotlin.math.abs(seed.toInt()) % emojis.size], w / 2f, h * 0.42f, emojiPaint)
-            val textPaint = Paint().apply {
-                textSize = 40f
-                textAlign = Paint.Align.CENTER
-                isAntiAlias = true
-                setShadowLayer(6f, 0f, 2f, android.graphics.Color.BLACK)
-                color = android.graphics.Color.WHITE
-                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-            }
-            // Bungkus teks per baris
-            val words = prompt.split(" ")
-            val lines = mutableListOf<String>()
-            var line = ""
-            for (word in words) {
-                val trial = if (line.isEmpty()) word else "$line $word"
-                if (textPaint.measureText(trial) > w - 120 && line.isNotEmpty()) {
-                    lines.add(line); line = word
-                } else line = trial
-            }
-            if (line.isNotEmpty()) lines.add(line)
-            var y = h * 0.62f
-            for (l in lines.take(5)) {
-                canvas.drawText(l, w / 2f, y, textPaint)
-                y += 52f
-            }
-            val f = File(MessageCodec.mediaDir(this), "ai_${System.currentTimeMillis()}.png")
-            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
-            bmp.recycle()
-            if (f.length() > 0) f else null
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private val purgeTick = object : Runnable {
@@ -2211,6 +2121,29 @@ class ConversationActivity : BaseActivity() {
     }
 
     private fun startCall(audioOnly: Boolean = false) {
+        if (Store.isGroup(contact.id)) {
+            if (!ChatClient.connected) {
+                Toast.makeText(this, "Belum terhubung ke server chat", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val members = Store.groupMembersFor(contact.id).filter { it.isNotBlank() && it != Store.phone }
+            if (members.isEmpty()) {
+                Toast.makeText(this, "Grup belum punya anggota lain", Toast.LENGTH_SHORT).show()
+                return
+            }
+            Nav.open(
+                this,
+                Intent(this, CallActivity::class.java)
+                    .putExtra(CallActivity.EXTRA_MODE, "outgoing")
+                    .putExtra(CallActivity.EXTRA_PHONE, "")
+                    .putExtra(CallActivity.EXTRA_NAME, contact.name)
+                    .putExtra(CallActivity.EXTRA_AUDIO_ONLY, audioOnly)
+                    .putExtra(CallActivity.EXTRA_GROUP_ID, contact.id)
+                    .putExtra(CallActivity.EXTRA_GROUP_NAME, contact.name)
+                    .putExtra(CallActivity.EXTRA_MEMBERS, ArrayList(members))
+            )
+            return
+        }
         if (contact.phone.isBlank()) {
             Toast.makeText(this, "Kontak ini belum punya nomor HP", Toast.LENGTH_SHORT).show()
             return
@@ -2327,7 +2260,9 @@ class ConversationActivity : BaseActivity() {
             }
             "call-offer" -> {
                 val from = data.optString("from")
-                if (from.isBlank() || from != contact.phone) return
+                val gid = data.optString("groupId")
+                val isThisGroupCall = Store.isGroup(contact.id) && gid == contact.id
+                if (from.isBlank() || (from != contact.phone && !isThisGroupCall)) return
                 com.smarcalc.not.util.Notifier.postCallCover(this, from)
                 startActivity(
                     Intent(this, CallActivity::class.java)
@@ -2336,6 +2271,9 @@ class ConversationActivity : BaseActivity() {
                         .putExtra(CallActivity.EXTRA_NAME, contact.name)
                         .putExtra(CallActivity.EXTRA_AUDIO_ONLY, !data.optBoolean("video", true))
                         .putExtra(CallActivity.EXTRA_OFFER, data.optJSONObject("offer")?.toString() ?: "")
+                        .putExtra(CallActivity.EXTRA_GROUP_ID, gid)
+                        .putExtra(CallActivity.EXTRA_GROUP_NAME, if (isThisGroupCall) contact.name else "")
+                        .putExtra(CallActivity.EXTRA_MEMBERS, ArrayList(data.optJSONArray("members")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList<String>()))
                 )
             }
         }

@@ -42,6 +42,7 @@ import com.smarcalc.not.data.Store
 import com.smarcalc.not.databinding.ActivityStatusComposerBinding
 import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.util.Dialogs
+import com.smarcalc.not.util.GifEncoder
 import com.smarcalc.not.util.MessageCodec
 import com.smarcalc.not.util.Nav
 import java.io.File
@@ -72,6 +73,7 @@ class StatusComposerActivity : BaseActivity() {
     private var mediaFile: File? = null
     private var workingBitmap: Bitmap? = null
     private var mediaAudioFile: File? = null
+    private var gifSourceVideo: File? = null
     private var mediaOverlayText = ""
     private val mediaExcluded = mutableListOf<String>()
     private var trimStartMs = 0L
@@ -209,7 +211,14 @@ class StatusComposerActivity : BaseActivity() {
         b.tvAudienceMedia.setOnClickListener { showAudienceDialog() }
         b.btnSendMedia.setOnClickListener { sendMediaStatus() }
         b.tvVideoGifToggle.setOnClickListener {
-            toast("Mode GIF belum tersedia — status dikirim sebagai video")
+            when {
+                mediaKind == "video" -> convertCurrentVideoToGif()
+                mediaKind == "gif" && gifSourceVideo != null -> {
+                    val v = gifSourceVideo!!
+                    gifSourceVideo = null
+                    openMediaEditor(v, "video")
+                }
+            }
         }
         b.rainbowBar.onColorSelected = { c -> b.drawView.brushColor = c }
         b.btnBrushS.setOnClickListener { selectBrush(6f, b.btnBrushS) }
@@ -509,6 +518,23 @@ class StatusComposerActivity : BaseActivity() {
         val mime = contentResolver.getType(uri) ?: ""
         if (mime.startsWith("video")) {
             copyPickedToEditor(uri, "video")
+        } else if (mime == "image/gif") {
+            Thread {
+                val copied0 = MessageCodec.copyUriToFile(this, uri)
+                runOnUiThread {
+                    if (copied0 == null) {
+                        toast("Gagal membaca GIF")
+                        return@runOnUiThread
+                    }
+                    var copied = copied0
+                    if (!copied.name.lowercase().endsWith(".gif")) {
+                        val nf = File(copied.parentFile, copied.nameWithoutExtension + "_gif.gif")
+                        if (copied.renameTo(nf)) copied = nf
+                    }
+                    if (copied.length() > 1_400_000) toast("GIF terlalu besar (maks ±1,4 MB)")
+                    else openMediaEditor(copied, "gif")
+                }
+            }.start()
         } else {
             Thread {
                 val copied = MessageCodec.copyUriToFile(this, uri)
@@ -581,6 +607,7 @@ class StatusComposerActivity : BaseActivity() {
     private fun openMediaEditor(f: File, kind: String) {
         mediaKind = kind
         mediaFile = f
+        if (kind != "gif") gifSourceVideo = null
         mediaAudioFile = null
         mediaOverlayText = ""
         mediaExcluded.clear()
@@ -604,7 +631,12 @@ class StatusComposerActivity : BaseActivity() {
         b.tvMediaMusicPill.visibility = View.GONE
         updateAudienceLabel()
 
-        b.tvVideoGifToggle.visibility = if (kind == "video") View.VISIBLE else View.GONE
+        b.tvVideoGifToggle.visibility = when {
+            kind == "video" -> View.VISIBLE
+            kind == "gif" && gifSourceVideo != null -> View.VISIBLE
+            else -> View.GONE
+        }
+        b.tvVideoGifToggle.text = if (kind == "gif") "GIF ✓ • Video" else "🎥 Video • GIF"
         if (kind == "video") {
             b.ivPhotoPreview.visibility = View.GONE
             b.vvPreview.visibility = View.VISIBLE
@@ -633,13 +665,18 @@ class StatusComposerActivity : BaseActivity() {
             b.filmstripBox.visibility = View.GONE
             b.tvTrimInfo.visibility = View.GONE
             b.ivPhotoPreview.visibility = View.VISIBLE
-            Thread {
-                val bmp = decodeSampledFile(f.absolutePath, 1600)
-                runOnUiThread {
-                    workingBitmap = bmp
-                    if (bmp != null) b.ivPhotoPreview.setImageBitmap(bmp)
-                }
-            }.start()
+            if (kind == "gif") {
+                workingBitmap = null
+                com.smarcalc.not.util.Ui.loadSticker(b.ivPhotoPreview, f.absolutePath)
+            } else {
+                Thread {
+                    val bmp = decodeSampledFile(f.absolutePath, 1600)
+                    runOnUiThread {
+                        workingBitmap = bmp
+                        if (bmp != null) b.ivPhotoPreview.setImageBitmap(bmp)
+                    }
+                }.start()
+            }
         }
     }
 
@@ -667,8 +704,8 @@ class StatusComposerActivity : BaseActivity() {
     }
 
     private fun enterDrawMode() {
-        if (mediaKind == "video") {
-            toast("Coretan hanya tersedia untuk foto")
+        if (mediaKind != "image") {
+            toast(if (mediaKind == "gif") "Coretan tidak tersedia untuk GIF" else "Coretan hanya tersedia untuk foto")
             return
         }
         b.btnDoneMedia.visibility = View.VISIBLE
@@ -707,6 +744,10 @@ class StatusComposerActivity : BaseActivity() {
     }
 
     private fun rotateWorking() {
+        if (mediaKind == "gif") {
+            toast("GIF tidak bisa diputar")
+            return
+        }
         if (mediaKind == "video") {
             toast("Putar hanya tersedia untuk foto")
             return
@@ -917,6 +958,102 @@ class StatusComposerActivity : BaseActivity() {
         }
     }
 
+    // ---------- Video -> GIF ----------
+
+    private fun convertCurrentVideoToGif() {
+        val src = mediaFile ?: return
+        val start = trimStartMs
+        val end = trimEndMs
+        b.tvVideoGifToggle.isEnabled = false
+        b.tvVideoGifToggle.text = "⏳ Membuat GIF…"
+        toast("Membuat GIF dari potongan Video…")
+        Thread {
+            var gif = convertVideoToGifFile(src, start, end, 440, 12, 6000)
+            if (gif != null && gif.length() > 1_400_000) {
+                gif.delete()
+                gif = convertVideoToGifFile(src, start, end, 320, 10, 4000)
+            }
+            runOnUiThread {
+                b.tvVideoGifToggle.isEnabled = true
+                b.tvVideoGifToggle.text = "🎥 Video • GIF"
+                if (gif == null || gif.length() > 1_400_000) {
+                    gif?.delete()
+                    toast("GIF terlalu besar — pendekkan potongan Video lalu coba lagi")
+                    return@runOnUiThread
+                }
+                gifSourceVideo = src
+                openMediaEditor(gif, "gif")
+                toast("Mode GIF aktif — status akan dikirim sebagai GIF berulang")
+            }
+        }.start()
+    }
+
+    private fun convertVideoToGifFile(
+        src: File, startMs: Long, endMs: Long, targetWidth: Int, fps: Int, maxDurMs: Long
+    ): File? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(src.absolutePath)
+            val rotation = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val vw = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val vh = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val durMeta = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val end = when {
+                endMs > startMs -> minOf(endMs, startMs + maxDurMs)
+                durMeta > startMs -> minOf(durMeta, startMs + maxDurMs)
+                else -> startMs + maxDurMs
+            }
+            val swapped = rotation == 90 || rotation == 270
+            val srcW = if (swapped) vh else vw
+            val srcH = if (swapped) vw else vh
+            if (srcW <= 0 || srcH <= 0) return null
+            val tw = targetWidth
+            val th = (srcH.toFloat() * tw / srcW).toInt().coerceIn(16, 1200)
+            val frames = mutableListOf<IntArray>()
+            val intervalUs = 1_000_000L / fps
+            var tUs = startMs * 1000L
+            val endUs = end * 1000L
+            while (tUs <= endUs && frames.size < 80) {
+                var bmp: Bitmap? = null
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        bmp = mmr.getScaledFrameAtTime(tUs, tw, th, MediaMetadataRetriever.OPTION_CLOSEST)
+                    } catch (_: Exception) {
+                        bmp = null
+                    }
+                }
+                if (bmp == null) {
+                    val raw = mmr.getFrameAtTime(tUs, MediaMetadataRetriever.OPTION_CLOSEST) ?: break
+                    var oriented = raw
+                    if (rotation != 0) {
+                        val m = Matrix().apply { postRotate(rotation.toFloat()) }
+                        oriented = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+                        if (oriented !== raw) raw.recycle()
+                    }
+                    bmp = Bitmap.createScaledBitmap(oriented, tw, th, true)
+                    if (bmp !== oriented) oriented.recycle()
+                }
+                val pixels = IntArray(tw * th)
+                bmp!!.getPixels(pixels, 0, tw, 0, 0, tw, th)
+                bmp.recycle()
+                frames.add(GifEncoder.quantize(pixels, tw, th))
+                tUs += intervalUs
+            }
+            if (frames.size < 2) {
+                null
+            } else {
+                val outFile = File(MessageCodec.mediaDir(this), "status_gif_${System.currentTimeMillis()}.gif")
+                val delayCs = (100.0 / fps).toInt().coerceAtLeast(2)
+                outFile.outputStream().use { GifEncoder.write(it, tw, th, frames, delayCs) }
+                if (outFile.length() > 0) outFile else null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+    }
+
     private fun sendMediaStatus() {
         val src = mediaFile ?: return
         val caption = b.etCaptionMedia.text?.toString()?.trim().orEmpty()
@@ -925,6 +1062,11 @@ class StatusComposerActivity : BaseActivity() {
             toast("Audio terlalu besar (maks ±1,5 MB)")
             return
         }
+        if (mediaKind == "gif" && src.length() > 1_400_000) {
+            toast("GIF terlalu besar (maks ±1,4 MB)")
+            return
+        }
+        val sentType = if (mediaKind == "gif") "image" else mediaKind
         Thread {
             val finalFile: File?
             if (mediaKind == "image") {
@@ -954,7 +1096,7 @@ class StatusComposerActivity : BaseActivity() {
             val audioB64 = audio?.let { MessageCodec.base64File(it) } ?: ""
             val item = StatusItem(
                 id = UUID.randomUUID().toString(),
-                type = mediaKind,
+                type = sentType,
                 text = caption,
                 path = finalFile.absolutePath,
                 bgColor = selectedBg,
@@ -967,7 +1109,7 @@ class StatusComposerActivity : BaseActivity() {
             )
             Store.addStatus(item)
             ChatClient.postStatus(
-                mediaKind, caption, selectedBg, MessageCodec.base64File(finalFile),
+                sentType, caption, selectedBg, MessageCodec.base64File(finalFile),
                 fontStyle, item.overlayText, audioB64, mediaExcluded.toList(),
                 item.startMs, item.endMs
             )

@@ -4,7 +4,12 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -12,11 +17,14 @@ import com.smarcalc.not.databinding.ActivityCallBinding
 import com.smarcalc.not.net.ChatClient
 import com.smarcalc.not.data.Store
 import com.smarcalc.not.util.Fmt
+import com.smarcalc.not.util.Dialogs
 import com.smarcalc.not.util.Notifier
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera1Enumerator
@@ -55,6 +63,9 @@ class CallActivity : BaseActivity() {
         const val EXTRA_NAME = "name"
         const val EXTRA_OFFER = "offer"
         const val EXTRA_AUDIO_ONLY = "audio_only"
+        const val EXTRA_GROUP_ID = "group_id"
+        const val EXTRA_GROUP_NAME = "group_name"
+        const val EXTRA_MEMBERS = "members"
 
         private const val VIDEO_WIDTH = 1280
         private const val VIDEO_HEIGHT = 720
@@ -87,6 +98,36 @@ class CallActivity : BaseActivity() {
     private var accepted = false
     private var logged = false
     private var audioOnly = false
+    // ---- Panggilan grup (mesh): satu PeerConnection per peserta ----
+    private var groupId = ""
+    private var groupName = ""
+    private val sessions = linkedMapOf<String, PeerSession>()
+    private val knownMembers = mutableSetOf<String>()
+    private val joinedPeers = mutableSetOf<String>()
+    private val pendingOffers = mutableMapOf<String, JSONObject>()
+    private val orphanCandidates = mutableMapOf<String, MutableList<IceCandidate>>()
+    private var tilesContainer: LinearLayout? = null
+    private var iceServersCache: List<PeerConnection.IceServer> = emptyList()
+    private var legacyRemoteVideoTrack: VideoTrack? = null
+
+    private class PeerSession(val phone: String) {
+        var pc: PeerConnection? = null
+        var remoteSet = false
+        var connected = false
+        var state = "Memanggil…"
+        val pending = mutableListOf<IceCandidate>()
+        var remoteTrack: VideoTrack? = null
+        var tileRoot: FrameLayout? = null
+        var surface: SurfaceViewRenderer? = null
+        var centerLabel: TextView? = null
+        var nameLabel: TextView? = null
+        fun displayName(): String = try {
+            Store.contactByPhone(phone)?.name?.ifBlank { phone } ?: phone
+        } catch (_: Exception) {
+            phone
+        }
+    }
+
     private var vibrator: android.os.Vibrator? = null
     private var speakerOn = false
     private var videoOn = true
@@ -122,6 +163,17 @@ class CallActivity : BaseActivity() {
         contactName = intent.getStringExtra(EXTRA_NAME) ?: phone
         incomingOffer = intent.getStringExtra(EXTRA_OFFER) ?: ""
         audioOnly = intent.getBooleanExtra(EXTRA_AUDIO_ONLY, false)
+        groupId = intent.getStringExtra(EXTRA_GROUP_ID) ?: ""
+        groupName = intent.getStringExtra(EXTRA_GROUP_NAME) ?: ""
+        intent.getStringArrayListExtra(EXTRA_MEMBERS)?.let { knownMembers.addAll(it) }
+        knownMembers.remove(Store.phone)
+        if (groupId.isNotBlank()) {
+            if (groupName.isNotBlank()) contactName = groupName
+            if (mode == "incoming" && knownMembers.isEmpty()) {
+                knownMembers.addAll(Store.groupMembersFor(groupId))
+                knownMembers.remove(Store.phone)
+            }
+        }
         b.rootLayout.background = doodleBackground()
         if (audioOnly) {
             b.localView.visibility = View.GONE
@@ -149,9 +201,7 @@ class CallActivity : BaseActivity() {
         b.btnSpeaker.setOnClickListener { toggleSpeaker() }
         b.btnVideo.setOnClickListener { toggleVideo() }
         b.btnTorch.setOnClickListener { toggleTorch() }
-        b.btnAddPerson.setOnClickListener {
-            Toast.makeText(this, "Panggilan grup segera hadir", Toast.LENGTH_SHORT).show()
-        }
+        b.btnAddPerson.setOnClickListener { showAddParticipant() }
         b.btnMore.setOnClickListener { showMoreMenu(b.btnMore) }
         if (!audioOnly) {
             setSpeakerphoneInternal(true)
@@ -230,6 +280,10 @@ class CallActivity : BaseActivity() {
             b.remoteView.init(eglBase!!.eglBaseContext, null)
             b.localView.setMirror(true)
             b.remoteView.setMirror(false)
+            if (groupId.isNotBlank()) {
+                buildTilesContainer()
+                b.remoteView.visibility = View.GONE
+            }
 
             ChatClient.fetchIceServers { servers ->
                 val ice = mutableListOf(
@@ -248,7 +302,8 @@ class CallActivity : BaseActivity() {
                     if (o.has("credential")) builder.setPassword(o.optString("credential"))
                     ice.add(builder.createIceServer())
                 }
-                createPeerConnection(ice)
+                iceServersCache = ice
+                if (groupId.isNotBlank()) initGroupCall() else createPeerConnection(ice)
             }
         } catch (e: Exception) {
             Toast.makeText(this, "Gagal memulai WebRTC: ${e.message}", Toast.LENGTH_LONG).show()
@@ -312,7 +367,10 @@ class CallActivity : BaseActivity() {
 
             override fun onTrack(transceiver: RtpTransceiver) {
                 val track = transceiver.receiver.track()
-                if (track is VideoTrack) runOnUiThread { track.addSink(b.remoteView) }
+                if (track is VideoTrack) {
+                    legacyRemoteVideoTrack = track
+                    runOnUiThread { track.addSink(b.remoteView) }
+                }
             }
         })
 
@@ -332,34 +390,42 @@ class CallActivity : BaseActivity() {
         }
     }
 
-    private fun addLocalMedia() {
+    private fun ensureLocalTracks() {
         val f = factory ?: return
-        val p = pc ?: return
-        try {
+        if (audioTrack == null) {
             audioSource = f.createAudioSource(MediaConstraints())
             audioTrack = f.createAudioTrack("audio0", audioSource)
-            p.addTrack(audioTrack, listOf("stream0"))
+        }
+        if (!audioOnly && videoTrack == null) {
+            videoSource = f.createVideoSource(false)
+            videoTrack = f.createVideoTrack("video0", videoSource)
+            surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
+            videoCapturer = createCameraCapturer(frontCamera)
+            videoCapturer?.initialize(surfaceHelper, applicationContext, videoSource!!.capturerObserver)
+            videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+            videoTrack?.addSink(b.localView)
+        }
+    }
 
-            if (!audioOnly) {
-                videoSource = f.createVideoSource(false)
-                videoTrack = f.createVideoTrack("video0", videoSource)
-                surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
-                videoCapturer = createCameraCapturer(frontCamera)
-                videoCapturer?.initialize(surfaceHelper, applicationContext, videoSource!!.capturerObserver)
-                videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
-                videoTrack?.addSink(b.localView)
-                p.addTrack(videoTrack, listOf("stream0"))
-            }
+    private fun addTracksTo(p: PeerConnection) {
+        ensureLocalTracks()
+        audioTrack?.let { p.addTrack(it, listOf("stream0")) }
+        if (!audioOnly) videoTrack?.let { p.addTrack(it, listOf("stream0")) }
+        tuneVideoQuality(p)
+    }
 
-            tuneVideoQuality()
+    private fun addLocalMedia() {
+        val p = pc ?: return
+        try {
+            addTracksTo(p)
         } catch (e: Exception) {
             Toast.makeText(this, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
     /** Bitrate tinggi + prioritas resolusi, seperti panggilan video WhatsApp. */
-    private fun tuneVideoQuality() {
-        val p = pc ?: return
+    private fun tuneVideoQuality(p: PeerConnection? = pc) {
+        if (p == null) return
         try {
             val sender: RtpSender = p.senders.firstOrNull {
                 it.track()?.kind() == MediaStreamTrack.VIDEO_TRACK_KIND
@@ -453,7 +519,482 @@ class CallActivity : BaseActivity() {
         pendingCandidates.clear()
     }
 
+    // ---------- Panggilan grup (mesh WebRTC) ----------
+
+    private fun groupStatusText(): String {
+        val connected = sessions.values.count { it.connected }
+        return if (connected > 0) "Panggilan grup • ${connected + 1} peserta"
+        else "Memanggil peserta…"
+    }
+
+    private fun updateGroupStatus() {
+        if (groupId.isNotBlank()) b.tvStatus.text = groupStatusText()
+    }
+
+    private fun updateSessionLabel(sess: PeerSession) {
+        sess.nameLabel?.text = sess.displayName() + " • " + sess.state
+    }
+
+    private fun buildTilesContainer() {
+        if (tilesContainer != null) return
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        b.rootLayout.addView(c, 1)
+        tilesContainer = c
+    }
+
+    private fun buildTile(sess: PeerSession) {
+        if (sess.tileRoot != null) {
+            relayoutTiles()
+            return
+        }
+        val root = FrameLayout(this)
+        val surf = SurfaceViewRenderer(this)
+        eglBase?.let { surf.init(it.eglBaseContext, null) }
+        surf.setMirror(false)
+        root.addView(
+            surf,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        val center = TextView(this).apply {
+            text = Fmt.initial(sess.displayName())
+            textSize = 40f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setShadowLayer(8f, 0f, 2f, 0xFF000000.toInt())
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(center)
+        val dens = resources.displayMetrics.density
+        val pill = TextView(this).apply {
+            textSize = 11f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding((10 * dens).toInt(), (4 * dens).toInt(), (10 * dens).toInt(), (4 * dens).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 20f * dens
+                setColor(0x99000000.toInt())
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.START
+            ).apply { setMargins((12 * dens).toInt(), 0, 0, (12 * dens).toInt()) }
+        }
+        root.addView(pill)
+        sess.tileRoot = root
+        sess.surface = surf
+        sess.centerLabel = center
+        sess.nameLabel = pill
+        if (sess.remoteTrack != null) {
+            sess.remoteTrack?.addSink(surf)
+            center.visibility = View.GONE
+        }
+        updateSessionLabel(sess)
+        relayoutTiles()
+    }
+
+    private fun relayoutTiles() {
+        val c = tilesContainer ?: return
+        c.removeAllViews()
+        val list = sessions.values.toList()
+        if (list.isEmpty()) return
+        val perRow = if (list.size <= 1) 1 else 2
+        for (rowPeers in list.chunked(perRow)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+                )
+            }
+            for (sess in rowPeers) {
+                val tile = sess.tileRoot ?: continue
+                (tile.parent as? ViewGroup)?.removeView(tile)
+                tile.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                row.addView(tile)
+            }
+            c.addView(row)
+        }
+    }
+
+    private fun removeSession(peerPhone: String) {
+        val sess = sessions.remove(peerPhone) ?: return
+        joinedPeers.remove(peerPhone)
+        try { sess.pc?.close() } catch (_: Exception) {}
+        sess.pc = null
+        try { sess.surface?.release() } catch (_: Exception) {}
+        sess.tileRoot?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        relayoutTiles()
+    }
+
+    private fun createSession(peerPhone: String): PeerSession {
+        val sess = PeerSession(peerPhone)
+        sessions[peerPhone] = sess
+        orphanCandidates.remove(peerPhone)?.let { sess.pending.addAll(it) }
+        val config = PeerConnection.RTCConfiguration(iceServersCache).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+        sess.pc = factory?.createPeerConnection(config, object : PeerConnection.Observer {
+            override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+                runOnUiThread {
+                    when (state) {
+                        PeerConnection.IceConnectionState.CONNECTED,
+                        PeerConnection.IceConnectionState.COMPLETED -> {
+                            sess.connected = true
+                            if (callStartMs == 0L) callStartMs = System.currentTimeMillis()
+                            sess.state = "Terhubung"
+                            updateSessionLabel(sess)
+                            updateGroupStatus()
+                        }
+                        PeerConnection.IceConnectionState.DISCONNECTED -> {
+                            sess.state = "Terputus…"
+                            updateSessionLabel(sess)
+                        }
+                        PeerConnection.IceConnectionState.FAILED -> {
+                            sess.state = "Gagal terhubung"
+                            updateSessionLabel(sess)
+                        }
+                        else -> {}
+                    }
+                }
+            }
+            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
+            override fun onIceCandidate(candidate: IceCandidate) {
+                ChatClient.emitCall(
+                    "ice-candidate",
+                    JSONObject()
+                        .put("to", peerPhone)
+                        .put("candidate", JSONObject().put("sdpMid", candidate.sdpMid).put("sdpMLineIndex", candidate.sdpMLineIndex).put("candidate", candidate.sdp))
+                )
+            }
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+            override fun onAddStream(stream: MediaStream) {
+                val t = stream.videoTracks.firstOrNull() ?: return
+                sess.remoteTrack = t
+                runOnUiThread {
+                    sess.surface?.let { t.addSink(it) }
+                    sess.centerLabel?.visibility = View.GONE
+                }
+            }
+            override fun onRemoveStream(stream: MediaStream) {}
+            override fun onDataChannel(channel: DataChannel) {}
+            override fun onRenegotiationNeeded() {}
+            override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<out MediaStream>) {
+                val track = receiver.track()
+                if (track is VideoTrack) {
+                    sess.remoteTrack = track
+                    runOnUiThread {
+                        sess.surface?.let { track.addSink(it) }
+                        sess.centerLabel?.visibility = View.GONE
+                    }
+                }
+            }
+            override fun onTrack(transceiver: RtpTransceiver) {
+                val track = transceiver.receiver.track()
+                if (track is VideoTrack) {
+                    sess.remoteTrack = track
+                    runOnUiThread {
+                        sess.surface?.let { track.addSink(it) }
+                        sess.centerLabel?.visibility = View.GONE
+                    }
+                }
+            }
+        })
+        sess.pc?.let { addTracksTo(it) }
+        runOnUiThread { buildTile(sess) }
+        return sess
+    }
+
+    private fun drainSessionCandidates(sess: PeerSession) {
+        val p = sess.pc ?: return
+        for (c in sess.pending) p.addIceCandidate(c)
+        sess.pending.clear()
+    }
+
+    private fun sendOfferTo(sess: PeerSession) {
+        val p = sess.pc ?: return
+        sess.state = "Memanggil…"
+        updateSessionLabel(sess)
+        p.createOffer(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) {
+                p.setLocalDescription(simpleSdpObserver(), sdp)
+                val membersArr = JSONArray()
+                (knownMembers + sessions.keys).distinct().forEach {
+                    if (it.isNotBlank() && it != Store.phone) membersArr.put(it)
+                }
+                ChatClient.emitCall(
+                    "call-offer",
+                    JSONObject()
+                        .put("to", sess.phone)
+                        .put("video", !audioOnly)
+                        .put("groupId", groupId)
+                        .put("members", membersArr)
+                        .put("offer", JSONObject().put("type", "offer").put("sdp", sdp.description))
+                )
+            }
+            override fun onCreateFailure(error: String) {
+                sess.state = "Gagal memanggil"
+                runOnUiThread { updateSessionLabel(sess) }
+            }
+            override fun onSetSuccess() {}
+            override fun onSetFailure(error: String) {}
+        }, MediaConstraints())
+    }
+
+    private fun answerOffer(sess: PeerSession, offer: JSONObject) {
+        val p = sess.pc ?: return
+        val desc = SessionDescription(SessionDescription.Type.OFFER, offer.optString("sdp"))
+        p.setRemoteDescription(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) {}
+            override fun onCreateFailure(error: String) {}
+            override fun onSetSuccess() {
+                sess.remoteSet = true
+                drainSessionCandidates(sess)
+                p.createAnswer(object : SdpObserver {
+                    override fun onCreateSuccess(sdp: SessionDescription) {
+                        p.setLocalDescription(simpleSdpObserver(), sdp)
+                        ChatClient.emitCall(
+                            "call-answer",
+                            JSONObject()
+                                .put("to", sess.phone)
+                                .put("groupId", groupId)
+                                .put("answer", JSONObject().put("type", "answer").put("sdp", sdp.description))
+                        )
+                    }
+                    override fun onCreateFailure(error: String) {}
+                    override fun onSetSuccess() {}
+                    override fun onSetFailure(error: String) {}
+                }, MediaConstraints())
+            }
+            override fun onSetFailure(error: String) {}
+        }, desc)
+    }
+
+    private fun broadcastJoin() {
+        val targets = JSONArray()
+        knownMembers.filter { it.isNotBlank() && it != Store.phone }.forEach { targets.put(it) }
+        ChatClient.emitCall("call-join", JSONObject().put("groupId", groupId).put("targets", targets))
+    }
+
+    private fun ensureSessionForJoined(peer: String) {
+        if (peer.isBlank() || peer == Store.phone) return
+        knownMembers.add(peer)
+        if (sessions.containsKey(peer)) return
+        val sess = createSession(peer)
+        val offer = pendingOffers.remove(peer)
+        if (offer != null) {
+            answerOffer(sess, offer)
+        } else if (Store.phone < peer) {
+            sendOfferTo(sess)
+        } else {
+            sess.state = "Bergabung…"
+            updateSessionLabel(sess)
+        }
+    }
+
+    private fun initGroupCall() {
+        ensureLocalTracks()
+        if (mode == "incoming") {
+            val sess = createSession(phone)
+            joinedPeers.add(phone)
+            knownMembers.add(phone)
+            val offer = pendingOffers.remove(phone) ?: try {
+                if (incomingOffer.isNotBlank()) JSONObject(incomingOffer) else null
+            } catch (_: Exception) {
+                null
+            }
+            if (offer != null) answerOffer(sess, offer) else sess.state = "Menghubungkan…"
+            broadcastJoin()
+            for (peer in joinedPeers.toList()) {
+                if (peer != phone) ensureSessionForJoined(peer)
+            }
+            updateSessionLabel(sess)
+        } else {
+            val targets = knownMembers.toList()
+            if (targets.isEmpty()) {
+                Toast.makeText(this, "Grup belum punya anggota lain", Toast.LENGTH_SHORT).show()
+                finish()
+                return
+            }
+            for (peer in targets) {
+                val sess = createSession(peer)
+                sendOfferTo(sess)
+            }
+        }
+        updateGroupStatus()
+    }
+
+    private fun onGroupEvent(type: String, data: JSONObject) {
+        val from = data.optString("from")
+        when (type) {
+            "call-join" -> {
+                if (from.isBlank() || from == Store.phone) return
+                knownMembers.add(from)
+                joinedPeers.add(from)
+                if (started) {
+                    ensureSessionForJoined(from)
+                    updateGroupStatus()
+                }
+            }
+            "call-offer" -> {
+                if (from.isBlank()) return
+                data.optJSONArray("members")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let { knownMembers.add(it) }
+                    }
+                }
+                knownMembers.add(from)
+                joinedPeers.add(from)
+                val offer = data.optJSONObject("offer") ?: return
+                if (!started) {
+                    pendingOffers[from] = offer
+                    return
+                }
+                val sess = sessions[from] ?: createSession(from)
+                val signaling = try { sess.pc?.signalingState() } catch (_: Exception) { null }
+                if (sess.remoteSet && signaling != PeerConnection.SignalingState.STABLE) {
+                    pendingOffers[from] = offer
+                    return
+                }
+                val myOfferWaiting = !sess.remoteSet && (try { sess.pc?.localDescription != null } catch (_: Exception) { false })
+                if (myOfferWaiting) return // glare: tawaran saya yang lebih dulu berjalan
+                answerOffer(sess, offer)
+            }
+            "call-answer" -> {
+                val sess = sessions[from] ?: return
+                val answer = data.optJSONObject("answer") ?: return
+                sess.pc?.setRemoteDescription(
+                    simpleSdpObserver(),
+                    SessionDescription(SessionDescription.Type.ANSWER, answer.optString("sdp"))
+                )
+                sess.remoteSet = true
+                drainSessionCandidates(sess)
+                sess.state = "Menghubungkan…"
+                updateSessionLabel(sess)
+            }
+            "ice-candidate" -> {
+                val c = data.optJSONObject("candidate") ?: return
+                if (from.isBlank()) return
+                val cand = IceCandidate(c.optString("sdpMid"), c.optInt("sdpMLineIndex", 0), c.optString("candidate"))
+                val sess = sessions[from]
+                if (sess == null) {
+                    orphanCandidates.getOrPut(from) { mutableListOf() }.add(cand)
+                } else if (sess.remoteSet) {
+                    sess.pc?.addIceCandidate(cand)
+                } else {
+                    sess.pending.add(cand)
+                }
+            }
+            "call-end" -> {
+                if (from.isBlank()) return
+                removeSession(from)
+                if (started && sessions.isEmpty()) {
+                    Toast.makeText(this, "Panggilan berakhir", Toast.LENGTH_SHORT).show()
+                    endCall(sendEvent = false)
+                } else {
+                    updateGroupStatus()
+                }
+            }
+            "call-declined" -> {
+                if (from.isBlank()) return
+                val sess = sessions[from] ?: return
+                sess.state = "Ditolak"
+                updateSessionLabel(sess)
+                removeSession(from)
+                updateGroupStatus()
+            }
+            "call-unavailable" -> {
+                val to = data.optString("to")
+                val sess = sessions[to] ?: return
+                sess.state = "Tidak online"
+                updateSessionLabel(sess)
+                if (sessions.values.isNotEmpty() && sessions.values.all {
+                        it.state == "Tidak online" || it.state == "Ditolak"
+                    }) {
+                    Toast.makeText(this, "Kontak tidak online", Toast.LENGTH_SHORT).show()
+                    endCall(sendEvent = false)
+                }
+            }
+        }
+    }
+
+    private fun showAddParticipant() {
+        if (isFinishing) return
+        if (groupId.isNotBlank()) {
+            val candidates = knownMembers.filter { it.isNotBlank() && it != Store.phone && !sessions.containsKey(it) }
+            if (candidates.isEmpty()) {
+                Toast.makeText(this, "Semua anggota sudah diundang", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val names = candidates.map { c -> Store.contactByPhone(c)?.name?.ifBlank { c } ?: c }.toTypedArray()
+            Dialogs.builder(this)
+                .setTitle("Undang anggota")
+                .setItems(names) { _, which ->
+                    val sess = createSession(candidates[which])
+                    sendOfferTo(sess)
+                    Toast.makeText(this, "Mengundang " + sess.displayName(), Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
+        val contacts = Store.allContacts().filter {
+            it.phone.isNotBlank() && it.phone != phone && it.phone != Store.phone && !Store.isGroup(it.id)
+        }
+        if (contacts.isEmpty()) {
+            Toast.makeText(this, "Tidak ada kontak lain untuk ditambahkan", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = contacts.map { it.name.ifBlank { it.phone } }.toTypedArray()
+        Dialogs.builder(this)
+            .setTitle("Tambah peserta")
+            .setItems(names) { _, which -> convertToGroupCall(contacts[which].phone) }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun convertToGroupCall(picked: String) {
+        if (groupId.isNotBlank() || isFinishing) return
+        groupId = "gc_" + UUID.randomUUID().toString().take(8)
+        groupName = "Panggilan grup"
+        knownMembers.add(phone)
+        knownMembers.add(picked)
+        val legacy = PeerSession(phone)
+        legacy.pc = pc
+        legacy.remoteSet = remoteDescriptionSet
+        legacy.connected = callStartMs > 0
+        legacy.state = if (legacy.connected) "Terhubung" else "Menghubungkan…"
+        legacy.pending.addAll(pendingCandidates)
+        pendingCandidates.clear()
+        legacy.remoteTrack = legacyRemoteVideoTrack
+        sessions[phone] = legacy
+        pc = null
+        buildTilesContainer()
+        b.remoteView.visibility = View.GONE
+        b.tvName.text = "Panggilan grup"
+        buildTile(legacy)
+        val sess = createSession(picked)
+        sendOfferTo(sess)
+        updateGroupStatus()
+        Toast.makeText(this, "Panggilan grup dimulai", Toast.LENGTH_SHORT).show()
+    }
+
     private fun onEvent(type: String, data: JSONObject) {
+        if (groupId.isNotBlank()) {
+            onGroupEvent(type, data)
+            return
+        }
         when (type) {
             "call-answer" -> {
                 val answer = data.optJSONObject("answer") ?: return
@@ -649,6 +1190,32 @@ class CallActivity : BaseActivity() {
 
     private fun enableVideoFromAudio() {
         if (!audioOnly || videoOn) return
+        if (groupId.isNotBlank()) {
+            try {
+                audioOnly = false
+                videoOn = true
+                ensureLocalTracks()
+                for (sess in sessions.values.toList()) {
+                    val p2 = sess.pc ?: continue
+                    try {
+                        videoTrack?.let { p2.addTrack(it, listOf("stream0")) }
+                    } catch (_: Exception) {
+                    }
+                    tuneVideoQuality(p2)
+                    sendOfferTo(sess)
+                }
+                b.avatarCenter.visibility = View.GONE
+                b.localView.visibility = View.VISIBLE
+                b.btnSwitch.visibility = View.VISIBLE
+                b.btnTorch.visibility = View.VISIBLE
+                b.btnExpand.visibility = View.VISIBLE
+                b.privacyCam.setColorFilter(0xFFFFFFFF.toInt())
+                updateControlsVisibility()
+            } catch (_: Exception) {
+                Toast.makeText(this, "Kamera tidak bisa dinyalakan", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         try {
             val f = factory ?: return
             val p = pc ?: return
@@ -740,7 +1307,16 @@ class CallActivity : BaseActivity() {
         stopRingVibration()
         setSpeakerphoneInternal(false)
         if (sendEvent) {
-            ChatClient.emitCall("call-end", JSONObject().put("to", phone))
+            if (groupId.isNotBlank()) {
+                val targets = (sessions.keys + joinedPeers + phone)
+                    .filter { it.isNotBlank() && it != Store.phone }
+                    .distinct()
+                for (t in targets) {
+                    ChatClient.emitCall("call-end", JSONObject().put("to", t))
+                }
+            } else {
+                ChatClient.emitCall("call-end", JSONObject().put("to", phone))
+            }
         }
         if (!logged) {
             logged = true
@@ -752,6 +1328,27 @@ class CallActivity : BaseActivity() {
             }
             try {
                 Store.init(this)
+                if (groupId.isNotBlank()) {
+                    if (phone.isNotBlank()) {
+                        Store.addCallLog(phone, contactName.ifBlank { phone }, dir, System.currentTimeMillis(), dur, !audioOnly)
+                    }
+                    try {
+                        val gcontact = Store.contactById(groupId)
+                        if (gcontact != null) {
+                            val label = if (!audioOnly) "Panggilan video grup" else "Panggilan suara grup"
+                            val payload = JSONObject()
+                                .put("video", !audioOnly)
+                                .put("dur", dur)
+                                .put("dir", dir)
+                                .toString()
+                            Store.addMessage(
+                                gcontact.id, label, fromMe = dir == "out",
+                                type = "call", mediaPath = payload
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                } else {
                 Store.addCallLog(phone, contactName.ifBlank { phone }, dir, System.currentTimeMillis(), dur, !audioOnly)
                 // Bubble panggilan di chat (lokal; lawan juga mencatat bubble-nya sendiri saat panggilan berakhir)
                 try {
@@ -773,6 +1370,7 @@ class CallActivity : BaseActivity() {
                     val cnt = Store.missedByPhone()[phone] ?: 1
                     Notifier.postCoded(this, "M. C. ${Fmt.initialsOf(nm)} = $cnt", phone, missed = true)
                 }
+                }
             } catch (_: Exception) {
             }
         }
@@ -787,6 +1385,11 @@ class CallActivity : BaseActivity() {
         audioSource?.dispose()
         audioTrack?.dispose()
         surfaceHelper?.dispose()
+        for (sess in sessions.values.toList()) {
+            try { sess.pc?.close() } catch (_: Exception) {}
+            try { sess.surface?.release() } catch (_: Exception) {}
+        }
+        sessions.clear()
         pc?.close()
         pc = null
         factory?.dispose()

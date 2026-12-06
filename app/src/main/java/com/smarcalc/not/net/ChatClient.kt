@@ -78,7 +78,7 @@ object ChatClient {
                 "group-created", "group-updated", "group-removed", "group-list",
                 "status-updated", "status-list", "status-deleted",
                 "call-offer", "call-answer", "ice-candidate", "call-end",
-                "call-declined", "call-unavailable"
+                "call-declined", "call-unavailable", "call-join"
             )) {
                 s.on(event) { args ->
                     val obj = args.firstOrNull() as? JSONObject ?: JSONObject()

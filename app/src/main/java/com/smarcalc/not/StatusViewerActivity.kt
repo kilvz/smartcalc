@@ -291,10 +291,14 @@ class StatusViewerActivity : BaseActivity() {
                 b.ivStatus.visibility = View.VISIBLE
                 val f = item.path.takeIf { it.isNotBlank() }?.let { File(it) }
                 if (f != null && f.exists()) {
-                    Thread {
-                        val bmp = BitmapFactory.decodeFile(f.absolutePath)
-                        runOnUiThread { if (bmp != null) b.ivStatus.setImageBitmap(bmp) }
-                    }.start()
+                    if (f.name.lowercase().endsWith(".gif")) {
+                        com.smarcalc.not.util.Ui.loadSticker(b.ivStatus, f.absolutePath)
+                    } else {
+                        Thread {
+                            val bmp = BitmapFactory.decodeFile(f.absolutePath)
+                            runOnUiThread { if (bmp != null) b.ivStatus.setImageBitmap(bmp) }
+                        }.start()
+                    }
                 }
                 showCaptionAndOverlay()
             }

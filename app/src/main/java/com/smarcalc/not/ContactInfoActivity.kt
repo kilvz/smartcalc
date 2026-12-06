@@ -383,7 +383,26 @@ class ContactInfoActivity : BaseActivity() {
 
     private fun startCall(audioOnly: Boolean) {
         if (isGroup) {
-            Toast.makeText(this, "Panggilan grup belum tersedia", Toast.LENGTH_SHORT).show()
+            if (!ChatClient.connected) {
+                Toast.makeText(this, "Belum terhubung ke server chat", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val members = Store.groupMembersFor(contact.id).filter { it.isNotBlank() && it != Store.phone }
+            if (members.isEmpty()) {
+                Toast.makeText(this, "Grup belum punya anggota lain", Toast.LENGTH_SHORT).show()
+                return
+            }
+            Nav.open(
+                this,
+                Intent(this, CallActivity::class.java)
+                    .putExtra(CallActivity.EXTRA_MODE, "outgoing")
+                    .putExtra(CallActivity.EXTRA_PHONE, "")
+                    .putExtra(CallActivity.EXTRA_NAME, contact.name)
+                    .putExtra(CallActivity.EXTRA_AUDIO_ONLY, audioOnly)
+                    .putExtra(CallActivity.EXTRA_GROUP_ID, contact.id)
+                    .putExtra(CallActivity.EXTRA_GROUP_NAME, contact.name)
+                    .putExtra(CallActivity.EXTRA_MEMBERS, ArrayList(members))
+            )
             return
         }
         if (contact.phone.isBlank()) {

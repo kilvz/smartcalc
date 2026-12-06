@@ -425,6 +425,9 @@ class CalculatorActivity : BaseActivity() {
                         .putExtra(CallActivity.EXTRA_NAME, contact.name)
                         .putExtra(CallActivity.EXTRA_AUDIO_ONLY, !data.optBoolean("video", true))
                         .putExtra(CallActivity.EXTRA_OFFER, data.optJSONObject("offer")?.toString() ?: "")
+                        .putExtra(CallActivity.EXTRA_GROUP_ID, data.optString("groupId"))
+                        .putExtra(CallActivity.EXTRA_GROUP_NAME, Store.contactById(data.optString("groupId"))?.name ?: "")
+                        .putExtra(CallActivity.EXTRA_MEMBERS, ArrayList(data.optJSONArray("members")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList<String>()))
                 )
             }
         }
