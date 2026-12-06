@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SmartCalc" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/wa_green_dark</item>
+        <item name="colorPrimaryVariant">@color/wa_green_dark</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorSecondary">@color/wa_accent</item>
+        <item name="android:statusBarColor">@color/wa_green_dark</item>
+        <item name="android:navigationBarColor">@color/calc_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/chat_bg</item>
+    </style>
+
+    <style name="Theme.SmartCalc.Calculator" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:statusBarColor">@color/calc_bg</item>
+        <item name="android:navigationBarColor">@color/calc_bg</item>
+        <item name="android:windowBackground">@color/calc_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="CalcKey">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_margin">5dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:background">@drawable/bg_calc_key</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <style name="Theme.SmartCalc.DarkDialog" parent="Theme.MaterialComponents.Dialog.Alert">
+        <item name="colorSurface">@color/dialog_dark</item>
+        <item name="colorOnSurface">#FFE9EDEF</item>
+        <item name="android:textColorPrimary">#FFE9EDEF</item>
+        <item name="android:textColorSecondary">#FF8696A0</item>
+        <item name="colorPrimary">#FF25D366</item>
+        <item name="colorAccent">#FF25D366</item>
+        <item name="android:windowBackground">@color/dialog_dark</item>
+        <item name="android:colorBackground">@color/dialog_dark</item>
+    </style>
+</resources>

@@ -1,0 +1,507 @@
+#!/usr/bin/env node
+/**
+ * Sichat - aplikasi messenger mirip WhatsApp (video call + tambah teman by nomor HP)
+ * Chat otomatis terhapus setelah 6 jam.
+ *
+ * Server: Express + Socket.io + WebRTC signaling
+ * Penyimpanan: data.json (lokal)
+ */
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const DATA_FILE = path.join(__dirname, 'data.json');
+const AUTO_DELETE_MS = 6 * 60 * 60 * 1000; // 6 jam
+
+function loadData() {
+  try {
+    if (fs.existsSync(DATA_FILE)) {
+      const d = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+      if (!d.users) d.users = {};
+      if (!d.friends) d.friends = {};
+      if (!d.messages) d.messages = [];
+      if (!d.accounts) d.accounts = {};
+      return d;
+    }
+  } catch (e) {
+    console.error('[data] gagal memuat data.json:', e.message);
+  }
+  return { users: {}, friends: {}, messages: [], accounts: {} };
+}
+
+function saveData() {
+  try {
+    fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+  } catch (e) {
+    console.error('[data] gagal menyimpan:', e.message);
+  }
+}
+
+let data = loadData();
+
+// ---- TURN config (opsional) ----
+const TURN_FILE = path.join(__dirname, 'turn.json');
+function loadTurnConfig() {
+  try {
+    if (fs.existsSync(TURN_FILE)) {
+      const cfg = JSON.parse(fs.readFileSync(TURN_FILE, 'utf8'));
+      return cfg;
+    }
+  } catch (e) {
+    console.error('[turn] gagal memuat turn.json:', e.message);
+  }
+  return null;
+}
+// Default iceServers: Google STUN (gratis, reliable).
+// Tambah TURN gratis (freeturn.net) atau akun ExpressTURN/Metered Open Relay
+// di turn.json untuk media relay cross-internet.
+function getIceServers() {
+  const turn = loadTurnConfig();
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ];
+  if (turn && Array.isArray(turn.iceServers)) {
+    servers.push(...turn.iceServers);
+  }
+  return servers;
+}
+
+
+// ---- Auto-delete chat ----
+// Pesan dengan TTL dihapus tepat waktu dari kedua pihak lewat timer.
+const timers = new Map();
+
+function publicMessage(m) {
+  return {
+    id: m.id,
+    clientId: m.clientId || '',
+    from: m.from,
+    to: m.to,
+    text: m.text || '',
+    type: m.type || 'text',
+    data: m.data || '',
+    ts: m.ts,
+    ttl: m.ttl || 0,
+    viewLimit: m.viewLimit || 0,
+    viewsLeft: m.viewsLeft || 0,
+  };
+}
+
+function scheduleExpiry(message) {
+  if (!message.ttl || message.ttl <= 0) return;
+  const delay = Math.max(1000, message.ts + message.ttl - Date.now());
+  const timer = setTimeout(() => removeMessage(message.id), delay);
+  timers.set(message.id, timer);
+}
+
+function removeMessage(id) {
+  const idx = data.messages.findIndex((m) => m.id === id);
+  if (idx < 0) return;
+  const [m] = data.messages.splice(idx, 1);
+  const t = timers.get(id);
+  if (t) {
+    clearTimeout(t);
+    timers.delete(id);
+  }
+  saveData();
+  const payload = { id, from: m.from, to: m.to };
+  for (const p of [m.from, m.to]) {
+    const s = onlineUsers.get(p);
+    if (s) io.to(s).emit('message-deleted', payload);
+  }
+}
+
+function pruneMessages() {
+  const now = Date.now();
+  const before = data.messages.length;
+  const keep = [];
+  for (const m of data.messages) {
+    const expiredByTtl = m.ttl > 0 && now - m.ts >= m.ttl;
+    const expiredByDefault = now - m.ts >= AUTO_DELETE_MS;
+    if (expiredByTtl || expiredByDefault) {
+      const t = timers.get(m.id);
+      if (t) {
+        clearTimeout(t);
+        timers.delete(m.id);
+      }
+    } else {
+      keep.push(m);
+    }
+  }
+  data.messages = keep;
+  if (data.messages.length !== before) {
+    console.log(`[auto-delete] menghapus ${before - data.messages.length} pesan kedaluwarsa`);
+    saveData();
+  }
+}
+setInterval(pruneMessages, 60 * 1000);
+pruneMessages();
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: '*' },
+  pingTimeout: 60000,
+});
+
+app.use(express.json());
+// Landing page + APK (folder ~/www) di root, web client di /sichat.
+app.use(express.static(path.join(__dirname, '..', 'www')));
+app.use('/sichat', express.static(path.join(__dirname, 'public')));
+// ICE/TURN config untuk WebRTC (dipakai client saat call)
+app.get('/api/config', (req, res) => {
+  res.json({ iceServers: getIceServers() });
+});
+
+// Info update APK Android (auto-update dari dalam aplikasi)
+app.get('/api/app/latest', (req, res) => {
+  try {
+    const latest = JSON.parse(fs.readFileSync(path.join(__dirname, 'latest.json'), 'utf8'));
+    res.set('Cache-Control', 'no-cache');
+    res.json(latest);
+  } catch (e) {
+    res.status(404).json({ error: 'latest.json belum tersedia' });
+  }
+});
+
+
+// ---------- Akun (onboarding + login PIN) ----------
+// Klien mengirim hash SHA-256; server tidak pernah menerima PIN/password asli.
+function normPhone(p) {
+  return String(p || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
+}
+
+app.post('/api/account/register', (req, res) => {
+  const { pinHash, passHash } = req.body || {};
+  const phone = normPhone(req.body && req.body.phone);
+  const name = String((req.body && req.body.name) || phone);
+  if (!/^[1-9]\d{6,14}$/.test(phone)) return res.status(400).json({ error: 'Nomor HP tidak valid' });
+  if (!pinHash) return res.status(400).json({ error: 'PIN wajib diisi' });
+  if (data.accounts[phone]) return res.status(409).json({ error: 'Akun sudah ada', exists: true });
+
+  data.accounts[phone] = {
+    phone,
+    pinHash: String(pinHash),
+    passHash: String(passHash),
+    token: crypto.randomUUID(),
+    createdAt: Date.now(),
+  };
+  if (!data.users[phone]) {
+    data.users[phone] = { phone, name, createdAt: Date.now(), online: false };
+    data.friends[phone] = data.friends[phone] || {};
+  }
+  saveData();
+  res.json({ ok: true, token: data.accounts[phone].token, user: data.users[phone] });
+});
+
+app.post('/api/account/login', (req, res) => {
+  const phone = normPhone(req.body && req.body.phone);
+  const pinHash = String((req.body && req.body.pinHash) || '');
+  const acc = data.accounts[phone];
+  if (!acc) return res.json({ ok: false, reason: 'not_found' });
+  if (acc.pinHash !== pinHash) return res.json({ ok: false, reason: 'pin_mismatch' });
+  res.json({ ok: true, token: acc.token, user: data.users[phone] || { phone, name: phone } });
+});
+
+app.post('/api/account/reset', (req, res) => {
+  const phone = normPhone(req.body && req.body.phone);
+  const pinHash = String((req.body && req.body.pinHash) || '');
+  const passHash = String((req.body && req.body.passHash) || '');
+  const name = String((req.body && req.body.name) || phone);
+  if (!/^[1-9]\d{6,14}$/.test(phone)) return res.status(400).json({ error: 'Nomor HP tidak valid' });
+  if (!pinHash) return res.status(400).json({ error: 'PIN wajib diisi' });
+  const existing = data.accounts[phone];
+  if (existing && existing.passHash && existing.passHash !== passHash) {
+    return res.status(403).json({ error: 'Password pemulihan salah. Isi password yang dulu dipakai saat mendaftar.' });
+  }
+
+  // Hapus semua data chat milik nomor ini (kedua arah).
+  data.messages = data.messages.filter((m) => m.from !== phone && m.to !== phone);
+  for (const other of Object.keys(data.friends)) {
+    if (data.friends[other]) delete data.friends[other][phone];
+  }
+  data.friends[phone] = data.users[phone] ? {} : {};
+  data.users[phone] = { phone, name, createdAt: Date.now(), online: false };
+  data.accounts[phone] = {
+    phone,
+    pinHash,
+    passHash,
+    token: crypto.randomUUID(),
+    createdAt: Date.now(),
+  };
+  saveData();
+  res.json({ ok: true, token: data.accounts[phone].token, wiped: true, user: data.users[phone] });
+});
+
+app.post('/api/account/pin', (req, res) => {
+  const phone = normPhone(req.body && req.body.phone);
+  const oldPinHash = String((req.body && req.body.oldPinHash) || '');
+  const newPinHash = String((req.body && req.body.newPinHash) || '');
+  const acc = data.accounts[phone];
+  if (!acc) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+  if (acc.pinHash !== oldPinHash) return res.status(403).json({ error: 'PIN lama salah' });
+  if (!newPinHash) return res.status(400).json({ error: 'PIN baru wajib' });
+  acc.pinHash = newPinHash;
+  saveData();
+  res.json({ ok: true });
+});
+
+// ---------- REST API ----------
+app.get('/api/health', (req, res) => res.json({ ok: true, time: Date.now() }));
+
+// Registrasi dengan nomor HP
+app.post('/api/register', (req, res) => {
+  const { phone, name } = req.body || {};
+  if (!phone) return res.status(400).json({ error: 'Nomor HP wajib diisi' });
+  const normalized = String(phone).replace(/[^\d+]/g, '');
+  if (!/^\+?[1-9]\d{6,14}$/.test(normalized)) return res.status(400).json({ error: 'Nomor HP tidak valid' });
+  if (!data.users[normalized]) {
+    data.users[normalized] = { phone: normalized, name: name || normalized, createdAt: Date.now(), online: false };
+    data.friends[normalized] = data.friends[normalized] || {};
+    saveData();
+  }
+  res.json({ ok: true, user: data.users[normalized] });
+});
+
+// Cari kontak by nomor HP
+app.post('/api/search', (req, res) => {
+  const { phone } = req.body || {};
+  if (!phone) return res.status(400).json({ error: 'Nomor HP wajib diisi' });
+  const normalized = String(phone).replace(/[^\d+]/g, '');
+  const target = data.users[normalized];
+  if (!target) return res.json({ found: false });
+  res.json({ found: true, user: { phone: target.phone, name: target.name, online: target.online } });
+});
+
+// Tambah teman by nomor HP (mutual)
+app.post('/api/add-friend', (req, res) => {
+  const { phone, friendPhone } = req.body || {};
+  if (!phone || !friendPhone) return res.status(400).json({ error: 'phone dan friendPhone wajib diisi' });
+  const p = String(phone).replace(/[^\d+]/g, '');
+  const fp = String(friendPhone).replace(/[^\d+]/g, '');
+  if (!data.users[p]) return res.status(404).json({ error: 'Pengguna tidak ditemukan' });
+  if (!data.users[fp]) return res.status(404).json({ error: 'Kontak tidak ditemukan' });
+  if (p === fp) return res.status(400).json({ error: 'Tidak bisa menambah diri sendiri' });
+  data.friends[p] = data.friends[p] || {};
+  data.friends[fp] = data.friends[fp] || {};
+  data.friends[p][fp] = { since: Date.now() };
+  data.friends[fp][p] = { since: Date.now() };
+  saveData();
+  res.json({ ok: true, friends: Object.keys(data.friends[p]).map(fp2 => data.users[fp2]).filter(Boolean).map(u => ({ phone: u.phone, name: u.name, online: u.online })) });
+});
+
+// Hapus teman
+app.post('/api/remove-friend', (req, res) => {
+  const { phone, friendPhone } = req.body || {};
+  if (!phone || !friendPhone) return res.status(400).json({ error: 'phone dan friendPhone wajib diisi' });
+  const p = String(phone).replace(/[^\d+]/g, '');
+  const fp = String(friendPhone).replace(/[^\d+]/g, '');
+  if (data.friends[p]) delete data.friends[p][fp];
+  if (data.friends[fp]) delete data.friends[fp][p];
+  saveData();
+  res.json({ ok: true });
+});
+
+// List teman
+app.post('/api/friends', (req, res) => {
+  const { phone } = req.body || {};
+  const p = String(phone || '').replace(/[^\d+]/g, '');
+  if (!data.friends[p]) return res.json({ friends: [] });
+  const friends = Object.keys(data.friends[p])
+    .map(fp => data.users[fp])
+    .filter(Boolean)
+    .map(u => ({ phone: u.phone, name: u.name, online: u.online }));
+  res.json({ friends });
+});
+
+// Ambil pesan untuk percakapan (sebelum auto-delete)
+app.post('/api/messages', (req, res) => {
+  const { phone, withPhone: wp } = req.body || {};
+  const p = String(phone || '').replace(/[^\d+]/g, '');
+  const withPhone = String(wp || '').replace(/[^\d+]/g, '');
+  if (!p || !withPhone) return res.status(400).json({ error: 'phone dan with wajib diisi' });
+  const now = Date.now();
+  const messages = data.messages
+    .filter(m => (m.from === p && m.to === withPhone) || (m.from === withPhone && m.to === p))
+    .filter(m => (now - m.ts) < AUTO_DELETE_MS)
+    .slice(-100);
+  res.json({ messages });
+});
+
+// ---------- WebSocket / Socket.io ----------
+const onlineUsers = new Map(); // phone -> socketId
+
+// Pulihkan timer TTL setelah server restart.
+for (const m of data.messages) {
+  if (m.ttl > 0) scheduleExpiry(m);
+}
+
+io.on('connection', (socket) => {
+  console.log('[ws] koneksi:', socket.id);
+
+  socket.on('register', (phone) => {
+    const normalized = String(phone || '').replace(/[^\d+]/g, '');
+    if (!data.users[normalized]) return;
+    socket.data.phone = normalized;
+    onlineUsers.set(normalized, socket.id);
+    data.users[normalized].online = true;
+    data.users[normalized].lastSeen = Date.now();
+    saveData();
+    // Broadcast online status ke semua teman
+    broadcastFriendsOnline(normalized, true);
+    socket.emit('registered', { phone: normalized });
+  });
+
+  socket.on('message', (msg) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(msg.to || '').replace(/[^\d+]/g, '');
+    const type = msg.type === 'sticker' ? 'sticker' : 'text';
+    const text = String(msg.text || '').slice(0, 4000);
+    const stickerData = type === 'sticker' ? String(msg.data || '').slice(0, 700000) : '';
+    const ttl = Math.max(0, Math.min(Number(msg.ttl) || 0, 7 * 24 * 60 * 60 * 1000));
+    const viewLimit = Math.max(0, Math.min(Number(msg.viewLimit) || 0, 99));
+    if (!to) return;
+    if (type === 'text' && !text) return;
+    if (type === 'sticker' && !stickerData) return;
+    if (!data.users[to]) return;
+
+    const message = {
+      id: crypto.randomUUID(),
+      clientId: String(msg.clientId || ''),
+      from,
+      to,
+      text,
+      type,
+      data: stickerData,
+      ts: Date.now(),
+      ttl,
+      viewLimit,
+      viewsLeft: viewLimit,
+    };
+    data.messages.push(message);
+    saveData();
+    scheduleExpiry(message);
+    const payload = { message: publicMessage(message) };
+    socket.emit('message', payload);
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) {
+      io.to(targetSocket).emit('message', payload);
+    }
+  });
+
+  socket.on('message-viewed', (payloadIn) => {
+    const id = String((payloadIn && payloadIn.id) || '');
+    const m = data.messages.find((x) => x.id === id);
+    if (!m || !m.viewLimit) return;
+    m.viewsLeft = Math.max(0, (m.viewsLeft || 1) - 1);
+    if (m.viewsLeft <= 0) {
+      removeMessage(id);
+      return;
+    }
+    saveData();
+    const out = { id, viewsLeft: m.viewsLeft, from: m.from, to: m.to };
+    for (const p of [m.from, m.to]) {
+      const s = onlineUsers.get(p);
+      if (s) io.to(s).emit('message-viewed', out);
+    }
+  });
+
+  socket.on('typing', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(payload.to || '').replace(/[^\d+]/g, '');
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) io.to(targetSocket).emit('typing', { from, to });
+  });
+
+  // ---- Video call signaling ----
+  socket.on('call-offer', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(payload.to || '').replace(/[^\d+]/g, '');
+    if (!to) return;
+    if (!data.friends[from] || !data.friends[from][to]) return; // hanya teman
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) {
+      io.to(targetSocket).emit('call-offer', { from, offer: payload.offer, video: payload.video !== false, ts: Date.now() });
+    } else {
+      socket.emit('call-unavailable', { to });
+    }
+  });
+
+  socket.on('call-answer', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(payload.to || '').replace(/[^\d+]/g, '');
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) io.to(targetSocket).emit('call-answer', { from, answer: payload.answer, ts: Date.now() });
+  });
+
+  socket.on('ice-candidate', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(payload.to || '').replace(/[^\d+]/g, '');
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) io.to(targetSocket).emit('ice-candidate', { from, candidate: payload.candidate });
+  });
+
+  socket.on('call-end', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(payload.to || '').replace(/[^\d+]/g, '');
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) io.to(targetSocket).emit('call-end', { from, ts: Date.now() });
+  });
+
+  socket.on('call-declined', (payload) => {
+    const from = socket.data.phone;
+    if (!from) return;
+    const to = String(payload.to || '').replace(/[^\d+]/g, '');
+    const targetSocket = onlineUsers.get(to);
+    if (targetSocket) io.to(targetSocket).emit('call-declined', { from, ts: Date.now() });
+  });
+
+  socket.on('disconnect', () => {
+    const phone = socket.data.phone;
+    if (phone) {
+      onlineUsers.delete(phone);
+      if (data.users[phone]) {
+        data.users[phone].online = false;
+        data.users[phone].lastSeen = Date.now();
+        saveData();
+      }
+      broadcastFriendsOnline(phone, false);
+      console.log('[ws] disconnect:', phone);
+    }
+  });
+
+  socket.on('error', (err) => {
+    console.error('[ws] error:', err);
+  });
+});
+
+function broadcastFriendsOnline(phone, online) {
+  const friendList = (data.friends[phone] || {});
+  for (const fp of Object.keys(friendList)) {
+    const targetSocket = onlineUsers.get(fp);
+    if (targetSocket) {
+      io.to(targetSocket).emit('online', { phone, online, lastSeen: Date.now() });
+    }
+  }
+}
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+  console.log(`\n🚀 Sichat berjalan di http://localhost:${PORT}\n`);
+});
+
+// Graceful shutdown
+process.on('SIGINT', () => {
+  saveData();
+  process.exit(0);
+});

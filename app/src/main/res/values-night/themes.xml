@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SmartCalc" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/wa_green_dark</item>
+        <item name="colorPrimaryVariant">@color/wa_green_dark</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="android:statusBarColor">@color/wa_green_dark</item>
+        <item name="android:navigationBarColor">@color/calc_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

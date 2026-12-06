@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmartCalc</string>
+    <string name="chat_title">Sichat</string>
+    <string name="chat_subtitle">Pesan terenkripsi</string>
+    <string name="chats">Chat</string>
+    <string name="new_chat">Chat Baru</string>
+    <string name="settings">Pengaturan</string>
+    <string name="send">Kirim</string>
+    <string name="type_message">Ketik pesan</string>
+    <string name="lock_now">Kunci Sekarang</string>
+    <string name="save">Simpan</string>
+    <string name="online">online</string>
+    <string name="offline">offline</string>
+    <string name="empty_chats">Belum ada chat.\nTekan + untuk memulai percakapan.</string>
+    <string name="phone_number">Nomor HP</string>
+    <string name="display_name">Nama tampilan</string>
+    <string name="pin_old">PIN lama</string>
+    <string name="pin_new">PIN baru (4-8 angka)</string>
+    <string name="server_url">Server chat</string>
+    <string name="profile">Profil</string>
+    <string name="security">Keamanan</string>
+    <string name="connection">Koneksi</string>
+</resources>

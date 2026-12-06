@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+
+    <color name="calc_bg">#FF0B0B0D</color>
+    <color name="calc_key">#FF2C2C2E</color>
+    <color name="calc_key_pressed">#FF3A3A3C</color>
+    <color name="calc_key_light">#FFA5A5A5</color>
+    <color name="calc_key_light_text">#FF000000</color>
+    <color name="calc_accent">#FFFF9F0A</color>
+    <color name="calc_text_muted">#FF8E8E93</color>
+
+    <color name="wa_green_dark">#FF075E54</color>
+    <color name="wa_green">#FF128C7E</color>
+    <color name="wa_accent">#FF25D366</color>
+    <color name="chat_bg">#FFECE5DD</color>
+    <color name="bubble_out">#FFDCF8C6</color>
+    <color name="bubble_in">#FFFFFFFF</color>
+    <color name="text_primary">#FF111B21</color>
+    <color name="text_secondary">#FF667781</color>
+    <color name="unread_badge">#FF25D366</color>
+    <color name="divider">#1F000000</color>
+    <color name="dialog_dark">#FF1F2C34</color>
+</resources>

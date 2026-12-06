@@ -1,0 +1,49 @@
+package com.smarcalc.not.util
+
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+object Fmt {
+
+    private val hm = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val dm = SimpleDateFormat("dd/MM", Locale.getDefault())
+
+    fun time(ts: Long): String {
+        if (ts <= 0) return ""
+        val now = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = ts }
+        val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+            now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+        return if (sameDay) hm.format(Date(ts)) else dm.format(Date(ts))
+    }
+
+    fun chatTime(ts: Long): String {
+        if (ts <= 0) return ""
+        return hm.format(Date(ts))
+    }
+
+    private val dayKeyFmt = SimpleDateFormat("yyyyMMdd", Locale.US)
+    private val dayLabelFmt = SimpleDateFormat("d MMMM yyyy", Locale("id", "ID"))
+
+    fun dayKey(ts: Long): String = dayKeyFmt.format(Date(ts))
+
+    fun dayLabel(ts: Long): String {
+        val now = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = ts }
+        val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)
+        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameYear && dayDiff == 0 -> "Hari ini"
+            sameYear && dayDiff == 1 -> "Kemarin"
+            else -> dayLabelFmt.format(Date(ts))
+        }
+    }
+
+    fun initial(name: String): String {
+        val c = name.trim().firstOrNull() ?: '?'
+        if (c.isDigit()) return "S"
+        return c.uppercaseChar().toString()
+    }
+}

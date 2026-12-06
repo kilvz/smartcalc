@@ -1,0 +1,466 @@
+package com.smarcalc.not
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.view.View
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.smarcalc.not.databinding.ActivityCallBinding
+import com.smarcalc.not.net.ChatClient
+import org.json.JSONObject
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
+import org.webrtc.Camera1Enumerator
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraEnumerator
+import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpReceiver
+import org.webrtc.RtpSender
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoCapturer
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+
+/**
+ * Panggilan video WebRTC (VP8/H264) dengan target kualitas 720p @30fps
+ * dan bitrate adaptif hingga ~2,5 Mbps — setara panggilan video WhatsApp/Skype.
+ */
+class CallActivity : BaseActivity() {
+
+    companion object {
+        const val EXTRA_MODE = "mode"
+        const val EXTRA_PHONE = "phone"
+        const val EXTRA_NAME = "name"
+        const val EXTRA_OFFER = "offer"
+
+        private const val VIDEO_WIDTH = 1280
+        private const val VIDEO_HEIGHT = 720
+        private const val VIDEO_FPS = 30
+        private const val MAX_BITRATE = 2_500_000
+    }
+
+    private lateinit var b: ActivityCallBinding
+    private var mode = "outgoing"
+    private var phone = ""
+    private var contactName = ""
+    private var incomingOffer = ""
+
+    private var factory: PeerConnectionFactory? = null
+    private var eglBase: EglBase? = null
+    private var pc: PeerConnection? = null
+    private var videoCapturer: VideoCapturer? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+    private var surfaceHelper: SurfaceTextureHelper? = null
+
+    private var started = false
+    private var remoteDescriptionSet = false
+    private val pendingCandidates = mutableListOf<IceCandidate>()
+    private var micOn = true
+    private var frontCamera = true
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val ok = result[Manifest.permission.CAMERA] == true &&
+            result[Manifest.permission.RECORD_AUDIO] == true
+        if (!ok) {
+            Toast.makeText(this, "Izin kamera dan mikrofon diperlukan untuk panggilan video", Toast.LENGTH_LONG).show()
+            finish()
+        } else {
+            onPermissionsReady()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        b = ActivityCallBinding.inflate(layoutInflater)
+        setContentView(b.root)
+
+        mode = intent.getStringExtra(EXTRA_MODE) ?: "outgoing"
+        phone = intent.getStringExtra(EXTRA_PHONE) ?: ""
+        contactName = intent.getStringExtra(EXTRA_NAME) ?: phone
+        incomingOffer = intent.getStringExtra(EXTRA_OFFER) ?: ""
+
+        b.tvName.text = contactName
+        b.tvStatus.text = if (mode == "incoming") "Panggilan video masuk…" else "Memanggil…"
+        b.incomingControls.visibility = if (mode == "incoming") View.VISIBLE else View.GONE
+        b.controls.visibility = if (mode == "incoming") View.GONE else View.VISIBLE
+
+        b.btnEnd.setOnClickListener { endCall(sendEvent = true) }
+        b.btnDecline.setOnClickListener { endCall(sendEvent = true) }
+        b.btnAccept.setOnClickListener { acceptIncoming() }
+        b.btnMute.setOnClickListener { toggleMute() }
+        b.btnSwitch.setOnClickListener { switchCamera() }
+
+        ChatClient.listener = ::onEvent
+
+        if (mode == "incoming") return
+
+        if (hasPermissions()) onPermissionsReady() else requestPermissions()
+    }
+
+    private fun hasPermissions(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestPermissions() {
+        permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+    }
+
+    private fun acceptIncoming() {
+        if (!hasPermissions()) {
+            requestPermissions()
+            return
+        }
+        b.incomingControls.visibility = View.GONE
+        b.controls.visibility = View.VISIBLE
+        b.tvStatus.text = "Menghubungkan…"
+        onPermissionsReady()
+    }
+
+    private fun onPermissionsReady() {
+        if (started) return
+        started = true
+        initWebRtc()
+    }
+
+    private fun initWebRtc() {
+        try {
+            PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(applicationContext)
+                    .setEnableInternalTracer(false)
+                    .createInitializationOptions()
+            )
+            eglBase = EglBase.create()
+            factory = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(
+                    DefaultVideoEncoderFactory(eglBase!!.eglBaseContext, true, true)
+                )
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase!!.eglBaseContext))
+                .createPeerConnectionFactory()
+
+            b.localView.init(eglBase!!.eglBaseContext, null)
+            b.remoteView.init(eglBase!!.eglBaseContext, null)
+            b.localView.setMirror(true)
+            b.remoteView.setMirror(false)
+
+            ChatClient.fetchIceServers { servers ->
+                val ice = mutableListOf(
+                    PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+                    PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+                )
+                for (i in 0 until servers.length()) {
+                    val o = servers.optJSONObject(i) ?: continue
+                    val urls = o.opt("urls") ?: continue
+                    val urlList = when (urls) {
+                        is org.json.JSONArray -> (0 until urls.length()).map { urls.optString(it) }
+                        else -> listOf(urls.toString())
+                    }
+                    val builder = PeerConnection.IceServer.builder(urlList)
+                    if (o.has("username")) builder.setUsername(o.optString("username"))
+                    if (o.has("credential")) builder.setPassword(o.optString("credential"))
+                    ice.add(builder.createIceServer())
+                }
+                createPeerConnection(ice)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Gagal memulai WebRTC: ${e.message}", Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    private fun createPeerConnection(iceServers: List<PeerConnection.IceServer>) {
+        val f = factory ?: return
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+
+        pc = f.createPeerConnection(config, object : PeerConnection.Observer {
+            override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+                runOnUiThread {
+                    when (state) {
+                        PeerConnection.IceConnectionState.CONNECTED,
+                        PeerConnection.IceConnectionState.COMPLETED -> b.tvStatus.text = "Terhubung"
+                        PeerConnection.IceConnectionState.DISCONNECTED -> b.tvStatus.text = "Koneksi terputus…"
+                        PeerConnection.IceConnectionState.FAILED -> {
+                            b.tvStatus.text = "Koneksi gagal"
+                            endCall(sendEvent = true)
+                        }
+                        else -> {}
+                    }
+                }
+            }
+
+            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
+            override fun onIceCandidate(candidate: IceCandidate) {
+                ChatClient.emitCall(
+                    "ice-candidate",
+                    JSONObject()
+                        .put("to", phone)
+                        .put("candidate", JSONObject().put("sdpMid", candidate.sdpMid).put("sdpMLineIndex", candidate.sdpMLineIndex).put("candidate", candidate.sdp))
+                )
+            }
+
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+            override fun onAddStream(stream: MediaStream) {
+                runOnUiThread {
+                    stream.videoTracks.firstOrNull()?.addSink(b.remoteView)
+                }
+            }
+
+            override fun onRemoveStream(stream: MediaStream) {}
+            override fun onDataChannel(channel: DataChannel) {}
+            override fun onRenegotiationNeeded() {}
+            override fun onAddTrack(receiver: RtpReceiver, mediaStreams: Array<out MediaStream>) {
+                val track = receiver.track()
+                if (track is VideoTrack) runOnUiThread { track.addSink(b.remoteView) }
+            }
+
+            override fun onTrack(transceiver: RtpTransceiver) {
+                val track = transceiver.receiver.track()
+                if (track is VideoTrack) runOnUiThread { track.addSink(b.remoteView) }
+            }
+        })
+
+        addLocalMedia()
+
+        if (mode == "incoming") {
+            val desc = JSONObject(incomingOffer)
+            val sdp = SessionDescription(
+                SessionDescription.Type.OFFER, desc.optString("sdp")
+            )
+            pc?.setRemoteDescription(simpleSdpObserver(), sdp)
+            remoteDescriptionSet = true
+            drainCandidates()
+            createAnswer()
+        } else {
+            createOffer()
+        }
+    }
+
+    private fun addLocalMedia() {
+        val f = factory ?: return
+        val p = pc ?: return
+        try {
+            audioSource = f.createAudioSource(MediaConstraints())
+            audioTrack = f.createAudioTrack("audio0", audioSource)
+            p.addTrack(audioTrack, listOf("stream0"))
+
+            videoSource = f.createVideoSource(false)
+            videoTrack = f.createVideoTrack("video0", videoSource)
+            surfaceHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
+            videoCapturer = createCameraCapturer(frontCamera)
+            videoCapturer?.initialize(surfaceHelper, applicationContext, videoSource!!.capturerObserver)
+            videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+            videoTrack?.addSink(b.localView)
+            p.addTrack(videoTrack, listOf("stream0"))
+
+            tuneVideoQuality()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Kamera tidak tersedia: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Bitrate tinggi + prioritas resolusi, seperti panggilan video WhatsApp. */
+    private fun tuneVideoQuality() {
+        val p = pc ?: return
+        try {
+            val sender: RtpSender = p.senders.firstOrNull {
+                it.track()?.kind() == MediaStreamTrack.VIDEO_TRACK_KIND
+            } ?: return
+            val params = sender.parameters
+            params.degradationPreference = org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+            params.encodings.forEach { enc ->
+                enc.maxBitrateBps = MAX_BITRATE
+                enc.maxFramerate = VIDEO_FPS
+                enc.minBitrateBps = 300_000
+            }
+            sender.setParameters(params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun createCameraCapturer(front: Boolean): VideoCapturer? {
+        val camera2 = Camera2Enumerator(this)
+        pickCamera(camera2, front)?.let { return it }
+        val camera1 = Camera1Enumerator(true)
+        return pickCamera(camera1, front)
+    }
+
+    private fun pickCamera(enumerator: CameraEnumerator, front: Boolean): VideoCapturer? {
+        for (name in enumerator.deviceNames) {
+            val match = if (front) enumerator.isFrontFacing(name) else enumerator.isBackFacing(name)
+            if (match) {
+                return try {
+                    enumerator.createCapturer(name, null)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+        return null
+    }
+
+    private fun createOffer() {
+        pc?.createOffer(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) {
+                pc?.setLocalDescription(simpleSdpObserver(), sdp)
+                ChatClient.emitCall(
+                    "call-offer",
+                    JSONObject()
+                        .put("to", phone)
+                        .put("video", true)
+                        .put("offer", JSONObject().put("type", "offer").put("sdp", sdp.description))
+                )
+            }
+
+            override fun onCreateFailure(error: String) {
+                runOnUiThread { b.tvStatus.text = "Gagal memulai panggilan" }
+            }
+
+            override fun onSetSuccess() {}
+            override fun onSetFailure(error: String) {}
+        }, MediaConstraints())
+    }
+
+    private fun createAnswer() {
+        pc?.createAnswer(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) {
+                pc?.setLocalDescription(simpleSdpObserver(), sdp)
+                ChatClient.emitCall(
+                    "call-answer",
+                    JSONObject()
+                        .put("to", phone)
+                        .put("answer", JSONObject().put("type", "answer").put("sdp", sdp.description))
+                )
+            }
+
+            override fun onCreateFailure(error: String) {
+                runOnUiThread { b.tvStatus.text = "Gagal menjawab panggilan" }
+            }
+
+            override fun onSetSuccess() {}
+            override fun onSetFailure(error: String) {}
+        }, MediaConstraints())
+    }
+
+    private fun simpleSdpObserver() = object : SdpObserver {
+        override fun onCreateSuccess(sdp: SessionDescription) {}
+        override fun onCreateFailure(error: String) {}
+        override fun onSetSuccess() {}
+        override fun onSetFailure(error: String) {}
+    }
+
+    private fun drainCandidates() {
+        val p = pc ?: return
+        for (c in pendingCandidates) p.addIceCandidate(c)
+        pendingCandidates.clear()
+    }
+
+    private fun onEvent(type: String, data: JSONObject) {
+        when (type) {
+            "call-answer" -> {
+                val answer = data.optJSONObject("answer") ?: return
+                pc?.setRemoteDescription(
+                    simpleSdpObserver(),
+                    SessionDescription(SessionDescription.Type.ANSWER, answer.optString("sdp"))
+                )
+                remoteDescriptionSet = true
+                drainCandidates()
+                b.tvStatus.text = "Menghubungkan…"
+            }
+            "ice-candidate" -> {
+                val c = data.optJSONObject("candidate") ?: return
+                val candidate = IceCandidate(
+                    c.optString("sdpMid"),
+                    c.optInt("sdpMLineIndex", 0),
+                    c.optString("candidate")
+                )
+                val p = pc
+                if (p != null && remoteDescriptionSet) p.addIceCandidate(candidate)
+                else pendingCandidates.add(candidate)
+            }
+            "call-end", "call-declined" -> {
+                Toast.makeText(this, "Panggilan berakhir", Toast.LENGTH_SHORT).show()
+                endCall(sendEvent = false)
+            }
+            "call-unavailable" -> {
+                Toast.makeText(this, "Kontak tidak online", Toast.LENGTH_SHORT).show()
+                endCall(sendEvent = false)
+            }
+        }
+    }
+
+    private fun toggleMute() {
+        micOn = !micOn
+        audioTrack?.setEnabled(micOn)
+        b.btnMute.alpha = if (micOn) 1f else 0.45f
+    }
+
+    private fun switchCamera() {
+        frontCamera = !frontCamera
+        val capturer = videoCapturer as? org.webrtc.CameraVideoCapturer ?: return
+        capturer.switchCamera(null)
+    }
+
+    private fun endCall(sendEvent: Boolean) {
+        if (sendEvent) {
+            ChatClient.emitCall("call-end", JSONObject().put("to", phone))
+        }
+        try {
+            videoCapturer?.stopCapture()
+        } catch (_: Exception) {
+        }
+        videoCapturer?.dispose()
+        videoCapturer = null
+        videoSource?.dispose()
+        videoTrack?.dispose()
+        audioSource?.dispose()
+        audioTrack?.dispose()
+        surfaceHelper?.dispose()
+        pc?.close()
+        pc = null
+        factory?.dispose()
+        factory = null
+        try {
+            b.localView.release()
+            b.remoteView.release()
+        } catch (_: Exception) {
+        }
+        eglBase?.release()
+        eglBase = null
+        finish()
+    }
+
+    override fun onBackPressed() {
+        endCall(sendEvent = true)
+    }
+
+    override fun onDestroy() {
+        ChatClient.listener = null
+        super.onDestroy()
+    }
+}

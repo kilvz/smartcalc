@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/calc_bg"
+    android:padding="12dp"
+    android:fitsSystemWindows="true"
+    tools:context=".CalculatorActivity">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1.1"
+        android:orientation="vertical"
+        android:gravity="bottom|end"
+        android:paddingHorizontal="10dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/tvHistory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="start"
+            android:textColor="@color/calc_text_muted"
+            android:textSize="20sp"
+            tools:text="12 × 8" />
+
+        <TextView
+            android:id="@+id/tvDisplay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="start"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="30sp"
+            android:autoSizeMaxTextSize="64sp"
+            android:autoSizeStepGranularity="2sp"
+            android:text="0"
+            android:textColor="@color/white"
+            android:textSize="64sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnAc"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_light"
+            android:text="AC"
+            android:textColor="@color/calc_key_light_text"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/btnBack"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_light"
+            android:text="⌫"
+            android:textColor="@color/calc_key_light_text" />
+
+        <TextView
+            android:id="@+id/btnPercent"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_light"
+            android:text="%"
+            android:textColor="@color/calc_key_light_text" />
+
+        <TextView
+            android:id="@+id/btnDiv"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_accent"
+            android:text="÷" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/btn7" style="@style/CalcKey" android:text="7" />
+        <TextView android:id="@+id/btn8" style="@style/CalcKey" android:text="8" />
+        <TextView android:id="@+id/btn9" style="@style/CalcKey" android:text="9" />
+        <TextView
+            android:id="@+id/btnMul"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_accent"
+            android:text="×" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/btn4" style="@style/CalcKey" android:text="4" />
+        <TextView android:id="@+id/btn5" style="@style/CalcKey" android:text="5" />
+        <TextView android:id="@+id/btn6" style="@style/CalcKey" android:text="6" />
+        <TextView
+            android:id="@+id/btnSub"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_accent"
+            android:text="−" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/btn1" style="@style/CalcKey" android:text="1" />
+        <TextView android:id="@+id/btn2" style="@style/CalcKey" android:text="2" />
+        <TextView android:id="@+id/btn3" style="@style/CalcKey" android:text="3" />
+        <TextView
+            android:id="@+id/btnAdd"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_accent"
+            android:text="+" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnSign"
+            style="@style/CalcKey"
+            android:text="±" />
+        <TextView android:id="@+id/btn0" style="@style/CalcKey" android:text="0" />
+        <TextView android:id="@+id/btnDot" style="@style/CalcKey" android:text="." />
+        <TextView
+            android:id="@+id/btnEq"
+            style="@style/CalcKey"
+            android:background="@drawable/bg_calc_key_accent"
+            android:text="=" />
+    </LinearLayout>
+</LinearLayout>
